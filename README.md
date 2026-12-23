@@ -1,163 +1,159 @@
-<div align="center">
+<p align="center">
+  <img src="docs/coach.svg" width="130" alt="The YesCoach coach, waving">
+</p>
 
-# 🏋️ YesCoach
+<h1 align="center">YesCoach</h1>
 
-### A coach that lives inside Claude Code and makes you better at working with AI — using your own history.
+<p align="center">
+  A coach that lives inside Claude Code.<br>
+  It reads how you actually work, then shows you — with your own prompts — how to get more done with less back-and-forth.
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-1f7a48.svg)](LICENSE)
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)](https://code.claude.com/docs/en/plugins)
-[![Runs locally](https://img.shields.io/badge/your%20data-stays%20local-1f7a48.svg)](#-privacy-first)
-[![Library](https://img.shields.io/badge/library-70%20features%20%2B%2041%20principles-4fa874.svg)](#-the-library)
-[![English · Hinglish](https://img.shields.io/badge/language-English%20%C2%B7%20Hinglish-c4531f.svg)](#-coach-start--your-story-so-far)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f7a48" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/your%20history-never%20leaves%20your%20Mac-1f7a48" alt="Your history never leaves your machine">
+</p>
 
-**More prompts that work on the first try. Fewer tokens. One new pro move every day.**
+<p align="center">
+  <img src="docs/story.gif" width="100%" alt="The /coach start story: the coach walks through your numbers, what you do well, what costs you, and a lesson built on your own prompt">
+</p>
 
-[Install](#-install-in-30-seconds) · [What you get](#-what-you-get) · [How it works](#-how-it-works) · [Privacy](#-privacy-first) · [FAQ](#-faq)
-
-<img src="docs/report.png" alt="The YesCoach daily report: today at a glance, tokens used, today's pro move with a terminal replay, and a calendar of your days" width="100%">
-
-<sub>All screenshots use made-up demo data.</sub>
-
-</div>
+<p align="center"><sub>That's <code>/coach start</code>. Every number and prompt in it is yours — the one above is demo data.</sub></p>
 
 ---
 
-## ⚡ Install in 30 seconds
-
-Inside Claude Code:
+## Try it
 
 ```text
 /plugin marketplace add armaansekhon/YesCoach
 /plugin install yescoach@yescoach
-```
-
-Then start your story:
-
-```text
 /coach start
 ```
 
-> [!TIP]
-> Nothing is read until you say **Read now**, and nothing is sent anywhere unless you say yes to it. See [Privacy](#-privacy-first).
+It asks before it reads anything, and it never sends your history anywhere.
 
 ---
 
-## 🎯 What you get
+## Why
 
-| | Command | What happens |
-|---|---|---|
-| 🎬 | `/coach start` | A one-time, interactive story of your last 30 days: your numbers, the habits that cost you tokens, lessons built on **your own prompts**, and how the coach helps. |
-| 📊 | `/coach today` · `week` · `month` | Your report: how many prompts worked on the **first try** vs your usual, tokens used, second tries, your streak, a calendar of your days — and **today's pro move**. |
-| 🃏 | `/coach me` | Today's pro move or principle, as a card right above your prompt box. |
-| 🔍 | end a prompt with `??` | The coach checks your draft **before** it is sent and offers a better version. |
-| ✍️ | typing hints | A short dim hint while you type, when one small addition would help (the file, the error, a finish line). |
-| 🛡️ | guards | A quick heads-up before you paste a huge log or start a big change in a very long chat. |
-| 🤔 | `/coach why` | Why your last message cost what it did, in plain words. |
-| 🌙 | 7 pm nudge | Once a day, after a day of work: *your day is ready*. |
+Most of the time lost with AI isn't the model being wrong. It's the second try:
 
-<details>
-<summary><b>🎬 <code>/coach start</code> — your story so far</b> (click to see)</summary>
-<br>
+> **you:** fix the login page, same as before
+> **Claude:** *(guesses which page, which bug, what "before" means)*
+> **you:** no, the other one…
 
-A coach walks you through your own history, one step at a time — **you** set the pace (Space / → / Next). Fun but strict, with numbers everywhere. Choose **English or Hinglish** at the start.
-
-<img src="docs/story-numbers.png" alt="Story: your numbers" width="49%"> <img src="docs/story-lesson.png" alt="Story: a lesson built on your own prompt" width="49%">
-<img src="docs/story-hinglish.png" alt="Story in Hinglish" width="49%">
-
-- Your prompts, tokens and what was wasted — in pages you can picture.
-- What you do well, and what costs you.
-- Lessons on **your own prompts**: what Claude had to guess → the better version → the measured effect.
-- The product shown exactly as it looks in your terminal.
-
-Opus can write the story in the coach's voice (about $0.30 of your usage, only if you choose **Write it**). Every number is checked against your real data; any line that fails the check falls back to a safe built-in line.
-
-</details>
-
-<details>
-<summary><b>📊 The daily report</b> (click to see)</summary>
-<br>
-
-A light, bento-style page that opens in your browser:
-
-- **Today at a glance** — *"94% of your prompts worked on the first try. Better than your usual by 10 points."*
-- **Tokens used** and **second tries**, day by day, with what that cost.
-- **Today's pro move** — a feature or principle picked for **your** work, with a terminal replay, three steps, and a copy button.
-- **Your calendar** — every day you worked, coloured by first tries; hover a day to see what you did; open your full history.
-
-</details>
-
-<details>
-<summary><b>📚 The study page</b> (click to see)</summary>
-<br>
-
-<img src="docs/study.png" alt="The study page" width="100%">
-
-Every item has: what it is · why it works · how to do it · a worked example · common mistakes · easy / medium / stretch practice · links to go deeper.
-
-</details>
+YesCoach counts how often your prompts work on the **first try**, finds the habits behind the misses, and teaches you one fix at a time — using the exact prompts you wrote.
 
 ---
 
-## 📚 The library
-
-YesCoach ships with **111 things worth learning**, all from trusted sources (official docs first), every link checked:
+## What it does
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-**🛠️ 70 Claude Code pro moves**
-
-`/goal` · `/loop` & `/schedule` · Claude in Chrome · `/fork` · worktrees · subagents · skills · hooks · MCP · `/code-review` · `/ship` · background sessions · plan mode · headless `claude -p` · GitHub Actions · and more.
+### `/coach start`
+A one-time story of your last 30 days, in English or Hinglish. Your numbers, the habits that cost you, and short lessons built on your own prompts. You move through it at your own pace.
 
 </td>
 <td width="50%" valign="top">
 
-**🧠 41 principles that work with *any* AI**
+### `/coach today`
+A daily report in your browser: how many prompts worked first try against your usual, tokens used, second tries, a calendar of your days, and **today's pro move**.
 
-Say what "done" looks like · give the goal and the *why* · give it a way to check its own work · plan before big changes · show one good example · correct early · new job, new chat · and more.
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### While you type
+A short hint when one detail would help — the file, the error, what "done" means. End a prompt with **`??`** and the coach checks it before it's sent.
+
+</td>
+<td valign="top">
+
+### `/coach me`
+Today's pick as a card above your prompt box: one thing to try, why it fits you, and the exact command to copy.
 
 </td>
 </tr>
 </table>
 
-Each day you get **one** pick, chosen from your own history: principle days and feature days take turns, and nothing you already use is ever suggested.
+<details>
+<summary><b>See the daily report</b></summary>
+<br>
+<img src="docs/report.png" width="100%" alt="The daily report: today at a glance, tokens used, today's pro move with a terminal replay, and a calendar of your days">
+</details>
+
+<details>
+<summary><b>See a lesson up close</b></summary>
+<br>
+<img src="docs/story-lesson.png" width="100%" alt="A lesson: your prompt on the left, what Claude had to guess, and the better version on the right">
+<p>Left: what you wrote and what Claude had to guess. Right: the same ask, done right.</p>
+</details>
+
+<details>
+<summary><b>See it in Hinglish</b></summary>
+<br>
+<img src="docs/story-hinglish.png" width="100%" alt="The story in Hinglish">
+</details>
 
 ---
 
-## 🔧 How it works
+## One new thing a day
+
+YesCoach ships with a library of **111 things worth learning**, each with a short study page — what it is, why it works, steps, a worked example, mistakes to avoid, and practice.
+
+| Claude Code features (70) | Habits that work with any AI (41) |
+|---|---|
+| `/goal` — keep going until it's really done | Say what "done" looks like |
+| `/fork` — split the work, keep your focus | Give the goal *and* the why |
+| Claude in Chrome — let it test its own fix | Give it a way to check its own work |
+| `/loop`, `/schedule` — let Claude do the waiting | Plan before big changes |
+| worktrees, subagents, hooks, skills, MCP… | Correct early, and be specific… |
+
+Each day you get **one** pick, chosen from your own history. It never suggests something you already use.
+
+<details>
+<summary><b>See the study page</b></summary>
+<br>
+<img src="docs/study.png" width="100%" alt="The study page">
+</details>
+
+---
+
+## How it works
 
 ```mermaid
 flowchart LR
-    A[Your Claude Code history<br/>~/.claude/projects] -->|read locally| B(YesCoach)
-    B --> C[Numbers per day<br/>first tries · tokens · second tries]
-    B --> D[Patterns<br/>long chats · repeated checks · big changes]
-    C --> E[📊 Daily report]
-    D --> F[🎯 Today's pick<br/>from 111 items]
-    F --> E
-    F --> G[🃏 /coach me]
-    B --> H[✍️ Hints · 🔍 ?? check · 🛡️ guards<br/>while you type]
+  H[Your Claude Code history<br/>on your machine] --> Y((YesCoach))
+  Y --> N[First tries · tokens · second tries<br/>per day]
+  Y --> P[Your patterns<br/>long chats · repeat checks · big changes]
+  N --> R[Daily report]
+  P --> T[Today's pick]
+  T --> R
+  T --> M["/coach me"]
 ```
 
 ---
 
-## 🔒 Privacy first
+## Your data
 
-| | |
-|---|---|
-| 📁 **Reads** | Your Claude Code history, **on your machine**. Coach data lives in `~/.claude/yescoach`. |
-| 🚫 **Never** | Writes into your project · sends data to any server of ours (there is none) · loads anything from the internet in its pages. |
-| ✅ **Only with your yes** | `/coach start` → *Write it*: your numbers and up to 7 short, scrubbed prompt lines go to **your own** model. `??` checks and AI hints: that one draft, scrubbed. |
-| 🧽 **Scrubbed** | Keys, tokens, passwords, private keys and emails are removed before anything is sent. |
+- **Read locally.** Your history stays on your machine. Coach data lives in `~/.claude/yescoach`.
+- **Sent only when you say yes** — and only to your own Claude account:
+  - `/coach start` → *Write it*: your numbers and up to 7 short prompt lines, so Opus can write the story in the coach's voice (about $0.30). *Simple version* sends nothing.
+  - `??` checks and AI hints: that one draft.
+- **Secrets removed first** — keys, tokens, passwords, private keys and emails.
+- **Never writes into your project.** Pages are local files that load nothing from the internet.
 
 <details>
-<summary><b>🛡️ Security</b></summary>
+<summary><b>Security details</b></summary>
 <br>
 
-- Text from a model or your history is cleaned of hidden characters (zero-width, bidi, Unicode tags) and terminal escapes before it is shown, filled or sent.
-- A suggested prompt can never start with a command (`/`, `!`, `#`, or look-alikes), add new actions, links or "ignore instructions" — it is held back instead.
-- Local pages carry a strict Content-Security-Policy: no network loads, only links you click.
-- Saved pastes are deleted after 7 days.
+- Text from a model or your history is cleaned of hidden characters (zero-width, bidi, Unicode tags) and terminal codes before it's shown, put in your box, or sent.
+- A suggested prompt is held back if it would start a command (`/`, `!`, `#` or look-alikes), add new actions, add links, or say "ignore instructions".
+- Local pages carry a strict Content-Security-Policy.
+- Pastes saved by a guard are deleted after 7 days.
 
 Found a problem? Please open an issue.
 
@@ -165,46 +161,25 @@ Found a problem? Please open an issue.
 
 ---
 
-## ⚙️ Options
+## Settings
 
-Change with `claude plugin configure yescoach`:
+`claude plugin configure yescoach`
 
-| Option | Default | What it does |
+| Option | Default | |
 |---|---|---|
-| `scope` | `all` | Coach from all your projects, or only the current repo. |
-| `retentionDays` | `30` | How many days of history to keep. |
-| `reviewTrigger` | `??` | End a prompt with this to have it checked before it is sent. |
-| `reviewModel` | `claude-sonnet-5-5` | The model that checks a prompt. |
-| `storyModel` | `opus` | The model that writes your `/coach start` story (only after your yes). |
-| `liveHints` | `true` | Short hints while you type. |
-| `nudgeHour` | `19` | When the daily "your day is ready" note appears. `-1` turns it off. |
+| `scope` | `all` | All your projects, or only the current repo |
+| `retentionDays` | `30` | How much history to keep |
+| `reviewTrigger` | `??` | End a prompt with this to have it checked |
+| `storyModel` | `opus` | Writes your story, only after your yes |
+| `liveHints` | `true` | Hints while you type |
+| `nudgeHour` | `19` | When "your day is ready" appears; `-1` turns it off |
+
+Turn things off any time: `/coach hints off`, `/coach guards off`, `/coach quiet`.
 
 ---
 
-## ❓ FAQ
-
-<details><summary><b>Does it cost anything?</b></summary><br>
-No. Reading your history and every page is free and local. The only model calls are the ones you say yes to (the story, about $0.30 once; <code>??</code> checks and AI hints, a small call each) — and they use your own Claude account.
-</details>
-
-<details><summary><b>Will it slow Claude Code down?</b></summary><br>
-No. Reading and the daily report run in the background after your session starts; nothing waits for them.
-</details>
-
-<details><summary><b>Can I turn parts off?</b></summary><br>
-Yes: <code>/coach hints off</code>, <code>/coach guards off</code>, <code>/coach quiet</code> (no hints until tomorrow), and <code>nudgeHour = -1</code> for the evening note.
-</details>
-
-<details><summary><b>Why "first try"?</b></summary><br>
-A prompt "worked on the first try" when you didn't have to correct or re-ask right after. It is the simplest honest measure of a good prompt — and the one that saves the most tokens.
-</details>
-
----
-
-<div align="center">
-
-Made with ☕ by **Armaan Sekhon** · [MIT License](LICENSE)
-
-<sub>YesCoach is an independent project and is not affiliated with Anthropic.</sub>
-
-</div>
+<p align="center">
+  <img src="docs/coach.svg" width="56" alt=""><br>
+  Made by <b>Armaan Sekhon</b> · <a href="LICENSE">MIT</a><br>
+  <sub>An independent project, not affiliated with Anthropic.</sub>
+</p>
