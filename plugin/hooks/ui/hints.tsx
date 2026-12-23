@@ -451,11 +451,11 @@ export function hintKey($: EngineInterface, e: UiKeyInput, next: Next<'ui.key', 
     }
     return next(e)
   }
-  // Tab takes the best version (Ctrl+→ still works where it arrives).
+  // Tab takes the best version, else the hint's addition (Ctrl+→ still works where it arrives).
   const tab = e.key === 'tab' && !e.ctrl && !e.shift && !e.meta
   if (tab) {
     // Never steal Tab from an @-file or /command being completed.
-    if (!d?.ghost?.best || /(^|\s)[@/]\S*$/.test(d.text.slice(0, d.cursor))) return next(e)
+    if (!d?.ghost || /(^|\s)[@/]\S*$/.test(d.text.slice(0, d.cursor))) return next(e)
   } else if (e.key !== 'right' || e.shift || e.meta || !d?.ghost) return next(e)
   // v4: Ctrl+→ puts the best version in place of the draft (still editable),
   // only while the draft is the one it was written for; else the key is not ours.
@@ -464,7 +464,7 @@ export function hintKey($: EngineInterface, e: UiKeyInput, next: Next<'ui.key', 
     const g = d.ghost
     d.accepting = { rowId: g.rowId, key: tab ? 'Tab best' : 'Ctrl+→ best', text: g.best!.text, mode: 'replace' }
     d.bestTaken = g.best!.adds as Habit[]
-    void $.prompt.fill({ text: g.best!.text, mode: 'replace' }).then(
+    void $.prompt.fill({ text: cleanText(g.best!.text), mode: 'replace' }).then(
       r => { if (!r.isFilled) { d.accepting = undefined; d.bestTaken = undefined; dbg($, `best not taken: the box refused (${r.refusal ?? 'a hook'})`) } },
       err => { d.accepting = undefined; d.bestTaken = undefined; dbg($, `best not taken: ${err}`) },
     )
@@ -472,9 +472,9 @@ export function hintKey($: EngineInterface, e: UiKeyInput, next: Next<'ui.key', 
   }
   const take = acceptable(d.ghost, { text: d.text, cursor: d.cursor })
   if (!take) return next(e)
-  const key = e.ctrl ? 'Ctrl+→' : '→'
+  const key = tab ? 'Tab' : e.ctrl ? 'Ctrl+→' : '→'
   d.accepting = { rowId: d.ghost.rowId, key, text: take.text, mode: take.mode }
-  void $.prompt.fill({ text: take.text, mode: take.mode }).then(
+  void $.prompt.fill({ text: cleanText(take.text), mode: take.mode }).then(
     r => {
       if (r.isFilled) return
       d.accepting = undefined

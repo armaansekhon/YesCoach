@@ -291,6 +291,30 @@ test('live run 2026-12-18: Tab puts the best version in; Tab while an @-file is 
   expect(w2.key({ key: 'tab' })).toBe('next')
 })
 
+test('Tab adds the hint where there is no best version; shift+Tab, an @-file and no hint are left to the box', async () => {
+  const noBest = async () => {
+    const w = world()
+    w.model(async () => answer({ best: '' }))
+    await w.type(DRAFT)
+    await w.pause()
+    return w
+  }
+  const right = await noBest()
+  expect(right.key({ key: 'right' })).toEqual({})
+  expect(right.fills).toEqual([{ text: ADD, mode: 'append' }])
+  // world() starts the hints afresh, so the Tab run gets its own.
+  const tab = await noBest()
+  expect(tab.key({ key: 'tab' })).toEqual({})
+  expect(tab.fills).toEqual([{ text: ADD, mode: 'append' }])
+  const shifted = await noBest()
+  expect(shifted.key({ key: 'tab', shift: true })).toBe('next')
+  const at = await noBest()
+  await at.type(' @src/rat')
+  expect(at.key({ key: 'tab' })).toBe('next')
+  const bare = world()
+  expect(bare.key({ key: 'tab' })).toBe('next')
+})
+
 test('live run 2026-12-18: changing the draft (not erasing it) gets a fresh look after the next pause', async () => {
   const w = world()
   await w.type(DRAFT)

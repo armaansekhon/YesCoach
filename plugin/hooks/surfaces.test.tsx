@@ -798,15 +798,15 @@ const WHY_M1 = [
 ]
 
 // The ctrl+x w chord is gone (the engine's chord window made it unreliable):
-// no ui.key hook, and no word of it anywhere the person reads.
+// no chord hook, and no word of it anywhere the person reads.
 const hooksOf = () => {
   const hooks: { event: string; matcher: unknown }[] = []
   const rec = ((event: string, a: unknown, b?: unknown) => { hooks.push({ event, matcher: b === undefined ? undefined : a }); return { catch: () => undefined } }) as unknown as On
   register(rec, {})
   return hooks
 }
-test('no key hooks at all (they stop the plugin loading on Claude Desktop): hints are taken with their own buttons; /coach why is the way to ask', () => {
-  expect(hooksOf().filter(h => h.event === 'ui.key')).toEqual([])
+test('no keyboard chord: the plugin hooks only →, Tab (take a hint) and Esc (drop it) at the prompt, beside the hint buttons; /coach why is the way to ask', () => {
+  expect(hooksOf().filter(h => h.event === 'ui.key').map(h => h.matcher)).toEqual([{ component: 'Prompt', key: 'right' }, { component: 'Prompt', key: 'tab' }, { component: 'Prompt', key: 'escape' }])
   expect(WHY_HINT).toBe(' · /coach why')
   expect(`${HELP} ${ABOUT}`).not.toMatch(/ctrl/)
   expect(HELP).toContain('/coach why')
