@@ -5,7 +5,7 @@
 // closes it: it is never cleared, and it closes the rest when it claims.
 import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Band, CardOpen, LessonOpen, Overlay } from '../../types'
+import type { Band, CardOpen, LessonOpen, LiveHint, Overlay } from '../../types'
 import { closeHintsBand } from './hints'
 import { cancelReview } from './review'
 import { closeWhy } from './why'
@@ -16,6 +16,7 @@ const band = atom({ plugin: 'yescoach', key: 'band' } as const, { phase: 'idle' 
 const overlay = atom({ plugin: 'yescoach', key: 'overlay' } as const, null as Overlay)
 const lessonBand = atom({ plugin: 'yescoach', key: 'lesson' } as const, null as LessonOpen)
 const cardBand = atom({ plugin: 'yescoach', key: 'card' } as const, null as CardOpen)
+const liveHint = atom({ plugin: 'yescoach', key: 'livehint' } as const, null as LiveHint)
 
 // Closes every owner but `keep` (and never the guard, nor a read in progress).
 async function closeAllBut($: EngineInterface, keep: SlotOwner | null): Promise<void> {
@@ -27,6 +28,8 @@ async function closeAllBut($: EngineInterface, keep: SlotOwner | null): Promise<
   if (keep !== 'why') await quiet(closeWhy($))
   if (keep !== 'lesson') await quiet(update($, lessonBand, (): LessonOpen => null))
   if (keep !== 'card') await quiet(update($, cardBand, (): CardOpen => null))
+  // A live hint gives way to any coach message.
+  await quiet(update($, liveHint, (): LiveHint => null))
   if (keep !== 'review') await quiet(cancelReview($))
   if (keep !== 'hints') await quiet(closeHintsBand($))
 }

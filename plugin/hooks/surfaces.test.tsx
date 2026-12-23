@@ -805,8 +805,8 @@ const hooksOf = () => {
   register(rec, {})
   return hooks
 }
-test('no keyboard chord: the plugin hooks only → (take a typing suggestion), Tab (take the best version) and Esc (drop it) at the prompt, and /coach why is the way to ask', () => {
-  expect(hooksOf().filter(h => h.event === 'ui.key').map(h => h.matcher)).toEqual([{ component: 'Prompt', key: 'right' }, { component: 'Prompt', key: 'tab' }, { component: 'Prompt', key: 'escape' }])
+test('no key hooks at all (they stop the plugin loading on Claude Desktop): hints are taken with their own buttons; /coach why is the way to ask', () => {
+  expect(hooksOf().filter(h => h.event === 'ui.key')).toEqual([])
   expect(WHY_HINT).toBe(' · /coach why')
   expect(`${HELP} ${ABOUT}`).not.toMatch(/ctrl/)
   expect(HELP).toContain('/coach why')

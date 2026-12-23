@@ -67,7 +67,7 @@ A daily report in your browser: how many prompts worked first try against your u
 <td valign="top">
 
 ### While you type
-A short hint when one detail would help — the file, the error, what "done" means. End a prompt with **`??`** and the coach checks it before it's sent.
+A short hint above your prompt box when one detail would help — the file, the error, what "done" means — with an **Add** button. Works in the terminal, Claude Desktop and your IDE. End a prompt with **`??`** and the coach checks it before it's sent.
 
 </td>
 <td valign="top">

@@ -9,12 +9,14 @@
 // proves each step.
 import { chatContext } from '../lib/chatctx'
 import { checklistLine, missingFor, namesPlace, taskTypeOf } from '../lib/hints/tasks'
+import type { LiveHint } from '../../types'
 import type { Piece } from '../lib/hints/tasks'
 import { askWhat, goAheadLine, shortLine } from '../lib/hints/concrete'
 import { habitsIn, learned, lessonFor, newTeach, noteAccepted, noteOwn } from '../lib/hints/teach'
 import type { Habit, Teach } from '../lib/hints/teach'
 import { brainFlagsOf } from '../lib/mutes'
 import { atom, read, update } from 'claude-code'
+import { cleanText } from '../lib/clean'
 import { claimSlot } from './slot'
 import type { CommandRunResult, EngineInterface, Next, PromptChangeInput, PromptDecoration, PromptEditInput, PromptEditResult, RenderInput, SessionMessage, Timer, UiKeyInput, UiKeyResult } from 'claude-code'
 import type { Band, HintsBand, Overlay, ReviewState, WhyOpen } from '../../types'
@@ -51,6 +53,8 @@ import { afterCacheOf } from '../lib/why'
 import { historyFor } from './score'
 
 const hintsBand = atom({ plugin: 'yescoach', key: 'hints' } as const, null as HintsBand)
+// The live hint as a row above the box, with buttons: the same on the terminal, desktop and IDE (no key hook needed).
+const liveHint = atom({ plugin: 'yescoach', key: 'livehint' } as const, null as LiveHint)
 const reviewAtom = atom({ plugin: 'yescoach', key: 'review' } as const, null as ReviewState | null)
 const whyAtom = atom({ plugin: 'yescoach', key: 'why' } as const, null as WhyOpen)
 const overlayAtom = atom({ plugin: 'yescoach', key: 'overlay' } as const, null as Overlay)
@@ -849,6 +853,7 @@ async function present($: EngineInterface, s: Sess, seq: number, offer: Offer & 
   d.rows.push({ ...row, shown: true })
   s.sentSinceShown = 0
   await $.store.set('hintShownCount', ((await storeGet<number>($, 'hintShownCount')) ?? 0) + 1)
+  await update($, liveHint, (): LiveHint => ({ line: offer.line, add: !!offer.take, best: !!offer.best }))
   dbg($, `shown: ${offer.kind} (${offer.lane}${offer.gain !== undefined ? `, gain ${offer.gain}` : ''}) ref ${offer.ref} · ${offer.take ? `${offer.take.mode} ${Array.from(offer.take.text).length} chars` : 'line only'} · "${offer.line}"`)
   await editRows($, r => [...r, { ...base, shown: true, line: offer.line }])
 }
@@ -856,6 +861,7 @@ async function present($: EngineInterface, s: Sess, seq: number, offer: Offer & 
 // A ghost's outcome: kept on its row, and what it does to the gap.
 async function settle($: EngineInterface, s: Sess, g: Standing, outcome: Outcome, how: string): Promise<void> {
   dbg($, `${outcome}: ${g.kind} · ${how}`)
+  await update($, liveHint, (): LiveHint => null)
   await editRows($, rows => rows.map(r => (r.id === g.rowId ? { ...r, outcome } : r)))
   if (outcome === 'accepted' && !s.draft.taken.includes(g.kind)) s.draft.taken.push(g.kind)
   s.gap = nextGap(s.gap, outcome)
@@ -1103,6 +1109,57 @@ export async function drawHintsBand($: EngineInterface, e: RenderInput<'AbovePro
       ))}
       <Box flexDirection="row" marginLeft={1}>
         <Button key="hints-close" label="Close" onPress={() => closeHintsBand($)} />
+      </Box>
+    </Box>
+  )
+}
+
+// ---- The live hint's own row: Add (what → did), Use better (what Tab did), ✕ (what Esc did).
+export async function takeHint($: EngineInterface, how: 'add' | 'best'): Promise<void> {
+  const s = activeSid === undefined ? undefined : sessions.get(activeSid)
+  const d = s?.draft
+  if (!s || !d?.ghost) return
+  if (how === 'best' && d.ghost.best) {
+    const g = d.ghost
+    d.accepting = { rowId: g.rowId, key: 'button best', text: g.best!.text, mode: 'replace' }
+    d.bestTaken = g.best!.adds as Habit[]
+    const r = await $.prompt.fill({ text: cleanText(g.best!.text), mode: 'replace' }).catch(() => ({ isFilled: false }))
+    if (!r.isFilled) { d.accepting = undefined; d.bestTaken = undefined }
+    return
+  }
+  const take = acceptable(d.ghost, { text: d.text, cursor: d.text.length })
+  if (!take) return
+  d.accepting = { rowId: d.ghost.rowId, key: 'button add', text: take.text, mode: take.mode }
+  const r = await $.prompt.fill({ text: cleanText(take.text), mode: take.mode }).catch(() => ({ isFilled: false }))
+  if (!r.isFilled) d.accepting = undefined
+}
+
+export async function dismissHint($: EngineInterface): Promise<void> {
+  const s = activeSid === undefined ? undefined : sessions.get(activeSid)
+  const d = s?.draft
+  await update($, liveHint, (): LiveHint => null)
+  if (!s || !d?.ghost) return
+  const g = d.ghost
+  d.ghost = undefined
+  await settle($, s, g, 'dismissed', '✕')
+  await $.prompt.paint({ text: d.text, decorations: [] }).catch(() => undefined)
+}
+
+export async function drawLiveHint($: EngineInterface, e: RenderInput<'AbovePrompt'>, next: Next<'ui.render', RenderInput<'AbovePrompt'>>) {
+  const h = await read($, liveHint)
+  if (!h || e.props.hasSurvey) return next(e)
+  const { Box, Button, Text } = $.ui.resolve(e)
+  return (
+    <Box flexDirection="column">
+      {await next(e)}
+      <Box flexDirection="row" gap="sm">
+        <Text color="warning">✦</Text>
+        <Text dimColor>{h.line}</Text>
+      </Box>
+      <Box flexDirection="row" gap="sm" marginLeft={2}>
+        {h.add ? <Button key="hint-add" label="Add" onPress={() => takeHint($, 'add')} /> : null}
+        {h.best ? <Button key="hint-best" label="Use better" onPress={() => takeHint($, 'best')} /> : null}
+        <Button key="hint-dismiss" label="✕" onPress={() => dismissHint($)} />
       </Box>
     </Box>
   )

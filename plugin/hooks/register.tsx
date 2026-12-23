@@ -8,7 +8,7 @@ import { afterRead, coachToday, noteSent } from './ui/notebook'
 import { configureBrain } from './ui/brain'
 import { coachCheckup, configureCheckup } from './ui/checkup'
 import type { Submitted } from './ui/hints'
-import { closeHintsBand, coachHints, coachQuiet, configureHints, drawHintsBand, hintChange, hintEdit, hintKey, hintSubmit, hintTurnDone, primeHints } from './ui/hints'
+import { closeHintsBand, coachHints, coachQuiet, configureHints, drawHintsBand, hintChange, drawLiveHint, hintEdit, hintSubmit, hintTurnDone, primeHints } from './ui/hints'
 import { ingest } from './lib/ingest'
 import { addStep, startLive } from './lib/live'
 import { mentionsCoach } from './lib/words'
@@ -312,16 +312,8 @@ export const register: Register = (on, options) => {
     if (liveHints) await hintChange($, e).catch(err => $.ui.log(`yescoach:hint change failed: ${err}`, { to: 'debug' }))
     return r
   })
-  // → (Ctrl+→ too) takes the ghost; Esc drops it and goes on. In memory only: 50 ms.
-  on('ui.key', { component: 'Prompt', key: 'right' }, ($, e, next) => (liveHints ? hintKey($, e, next) : next(e)))
-  // Tab takes the best version while its block shows (else the key goes on).
-  on('ui.key', { component: 'Prompt', key: 'tab' }, ($, e, next) => (liveHints ? hintKey($, e, next) : next(e)))
-  on('ui.key', { component: 'Prompt', key: 'escape' }, ($, e, next) => {
-    // Esc also dismisses an open ?? review (and goes on as Esc does).
-    void cancelReview($).catch(() => undefined)
-    void closeGuard($).catch(() => undefined)
-    return liveHints ? hintKey($, e, next) : next(e)
-  })
+  // The live hint is taken with its own buttons above the box (Add, Use better, ✕): no key hook,
+  // so the plugin loads on every Claude Code build and surface (Claude Desktop builds without key hooks).
   // The spinner's tip between turns: the idea this person's history backs most.
   on('ui.tip', async ($, e, next) => (await answerTip($)) ?? next(e))
   on('ui.render', { component: 'Placeholder' }, ($, e, next) => drawPlaceholder($, e, next))
@@ -332,6 +324,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawCard($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawReview($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawHintsBand($, e, next))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (liveHints ? drawLiveHint($, e, next) : next(e)))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawGuard($, e, next))
   // Plan 3: every tool run feeds the live alarms (they may show a band).
   on('tool.run', ($, e, next) => guardToolRun($, String(e.tool), e, () => next(e)) as ReturnType<typeof next>)

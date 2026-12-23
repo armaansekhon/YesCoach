@@ -94,6 +94,8 @@ export type ReviewState = {
 
 // `/coach hints`: the band with the last hints shown, each with a 👎; null
 // while closed. Lines only (our values filled in), never a draft.
+// Live hint above the box (works on every surface): its line, and whether it can be added or has a full rewrite.
+export type LiveHint = { line: string; add: boolean; best: boolean } | null
 export type HintsBand = { rows: { id: string; kind: string; ref?: string; line: string; ts: number }[] } | null
 
 // Plan 3: the guard band. A prompt held before it goes (its text kept to put
@@ -133,6 +135,7 @@ declare module 'claude-code' {
       // A guard's band (Plan 3), until a choice, Close or Esc.
       guard: GuardHeld
       // 4d: the /coach me lesson, until a button or the person's next message.
+      livehint: LiveHint
       lesson: LessonOpen
       // 5b: the /coach me card (today's pick), until a button or the next message.
       card: CardOpen
