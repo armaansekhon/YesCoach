@@ -1,0 +1,15 @@
+{
+  "name": "yescoach",
+  "owner": {
+    "name": "Armaan Sekhon",
+    "url": "https://github.com/armaansekhon"
+  },
+  "description": "yescoach: a coach that helps you get more from Claude Code, from your own local history.",
+  "plugins": [
+    {
+      "name": "yescoach",
+      "source": "./plugin",
+      "description": "A coach that teaches you to use Claude Code (and any AI) better, from your own local history."
+    }
+  ]
+}

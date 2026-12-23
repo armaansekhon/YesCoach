@@ -1,0 +1,5 @@
+plugin/.claude-plugin/types/
+node_modules
+.superpowers/
+*.jsonl
+data.json

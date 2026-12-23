@@ -1,0 +1,111 @@
+{
+  "name": "yescoach",
+  "version": "0.5.0",
+  "description": "A coach that teaches you to use Claude Code (and any AI) better, from your own local history: typing hints, a check before you send, a daily report, and one pro move a day.",
+  "author": {
+    "name": "Armaan Sekhon",
+    "url": "https://github.com/armaansekhon"
+  },
+  "homepage": "https://github.com/armaansekhon/YesCoach",
+  "repository": "https://github.com/armaansekhon/YesCoach",
+  "license": "MIT",
+  "keywords": [
+    "coaching",
+    "prompting",
+    "productivity",
+    "learning",
+    "claude-code"
+  ],
+  "userConfig": {
+    "scope": {
+      "type": "string",
+      "title": "Scope",
+      "description": "Coach from all your projects, or only the current repo.",
+      "default": "all",
+      "options": [
+        "all",
+        "repo"
+      ]
+    },
+    "retentionDays": {
+      "type": "number",
+      "title": "Retention days",
+      "description": "How many days of history the coach keeps.",
+      "default": 30
+    },
+    "companionFace": {
+      "type": "boolean",
+      "title": "Companion face",
+      "description": "Show the companion face.",
+      "default": false
+    },
+    "reviewTrigger": {
+      "type": "string",
+      "title": "Review trigger",
+      "description": "End a prompt with this to have yescoach check it before it is sent (it is not sent).",
+      "default": "??"
+    },
+    "reviewModel": {
+      "type": "string",
+      "title": "Review model",
+      "description": "The model that checks a prompt before you send it.",
+      "default": "claude-sonnet-5-5"
+    },
+    "nudgeHour": {
+      "type": "number",
+      "title": "Evening nudge hour",
+      "description": "The hour (0-23, local time) yescoach suggests looking at your day, once a day after a day with asks. -1 turns it off.",
+      "default": 19
+    },
+    "storyModel": {
+      "type": "string",
+      "title": "Story model",
+      "description": "The model that writes your /coach start story, only after you say yes (it sends your numbers and up to 7 short scrubbed prompt lines).",
+      "default": "opus"
+    },
+    "liveHints": {
+      "type": "boolean",
+      "title": "Live typing hints",
+      "description": "While you type, one short dim addition after your draft when it would make the prompt work better (the error Claude just hit, the file \"it\" means, a finish line, where to look); → takes it. On by default; turn it off here.",
+      "default": true
+    },
+    "aiHints": {
+      "type": "boolean",
+      "title": "AI typing hints",
+      "description": "A small model gets your unsent draft (secrets taken out), a few of your file names and past-prompt summaries, the last error line Claude saw and the first line of Claude's last answer, and suggests how to finish your sentence (→ adds it) and a short rewrite of your prompt (Tab uses it). Asks once before anything is sent. Off: local additions only.",
+      "default": true
+    },
+    "hintModel": {
+      "type": "string",
+      "title": "Hint model",
+      "description": "The model that writes typing hints.",
+      "default": "haiku"
+    },
+    "hintDailyCalls": {
+      "type": "number",
+      "title": "Hint calls a day",
+      "description": "At most this many hint calls a day.",
+      "default": 150
+    },
+    "hintProfile": {
+      "type": "string",
+      "title": "Hint profile",
+      "description": "normal: as shipped (a gap after ignored suggestions, 15 a session, some held back to measure). test: for trying it out (no gap, no cap, nothing held back, a faint ✓ when a draft is fine).",
+      "default": "normal",
+      "options": [
+        "normal",
+        "test"
+      ]
+    },
+    "guards": {
+      "type": "boolean",
+      "title": "Guards",
+      "description": "Before a prompt goes and while Claude works, free checks may show one band with a number and a choice: a very full chat or an expired cache, a big paste, the same ask again, a small ask on a big model, Claude going in circles, wandering, or changing many files. Nothing leaves your machine.",
+      "default": true
+    }
+  },
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": []
+  }
+}
