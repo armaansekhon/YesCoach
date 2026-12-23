@@ -94,3 +94,12 @@ export function goAheadLine(o: { typed: string; lang: Lang; fill: number | undef
   }
   return null
 }
+
+// A 2–3 word draft that is not a go-ahead ("kb check karna", "fix login"): one
+// free, local nudge to say what and where. A single word gets none.
+export function shortLine(typed: string, lang: Lang): string | null {
+  if (typed.trim().split(/\s+/).filter(Boolean).length < 2) return null
+  if (lang === 'hinglish') return 'Thoda aur batao: kya check karna hai, aur kahan (file ya page)?'
+  if (lang === 'hi') return 'थोड़ा और बताओ: क्या, और कहाँ (फ़ाइल या पेज)?'
+  return 'Say a bit more: what exactly, and where (a file or page)?'
+}

@@ -10,7 +10,7 @@
 import { chatContext } from '../lib/chatctx'
 import { checklistLine, missingFor, namesPlace, taskTypeOf } from '../lib/hints/tasks'
 import type { Piece } from '../lib/hints/tasks'
-import { askWhat, goAheadLine } from '../lib/hints/concrete'
+import { askWhat, goAheadLine, shortLine } from '../lib/hints/concrete'
 import { habitsIn, learned, lessonFor, newTeach, noteAccepted, noteOwn } from '../lib/hints/teach'
 import type { Habit, Teach } from '../lib/hints/teach'
 import { brainFlagsOf } from '../lib/mutes'
@@ -540,6 +540,15 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
     dbg($, 'local: go-ahead (0 tokens)')
     const fGo: DraftFacts = { typed: tp.typed, marked: tp.marked, hasPaste: tp.hasPaste, lang: detectLang(tp.typed), intent: intentOf(tp.typed), busy: false, ...(usage?.context.percent !== undefined ? { fill: usage.context.percent } : {}), hasPath, quiet: mutedState([], 0, { resetAt: 0, firstOnAt: 0, thumbs: [], quietDays: 14 }), prefix: '', room: Math.min(COLUMNS - 4, MAX_LINE), now: await $.clock.now() }
     return present($, s, seq, { kind: 'fresh', lane: 'local', ghost: '', line: text, ref: 'go-ahead' }, fGo)
+  }
+  // A 2–3 word draft: one short, free nudge to say what and where (live test 2026-12-23: "kb chekc karna" got nothing).
+  if (skip === 'too-short') {
+    const lang = detectLang(tp.typed)
+    const text = shortLine(tp.typed, lang)
+    if (!text) return dbg($, 'gate: skip (too-short, one word)')
+    dbg($, 'local: too-short (0 tokens)')
+    const fShort: DraftFacts = { typed: tp.typed, marked: tp.marked, hasPaste: tp.hasPaste, lang, intent: intentOf(tp.typed), busy: false, ...(usage?.context.percent !== undefined ? { fill: usage.context.percent } : {}), hasPath, quiet: mutedState([], 0, { resetAt: 0, firstOnAt: 0, thumbs: [], quietDays: 14 }), prefix: '', room: Math.min(COLUMNS - 4, MAX_LINE), now: await $.clock.now() }
+    return present($, s, seq, { kind: 'fresh', lane: 'local', ghost: '', line: text, ref: 'too-short' }, fShort)
   }
   if (skip) return dbg($, `gate: skip (${skip})`)
   const lim = limitsFor(cfg.profile, cfg.dailyCalls)

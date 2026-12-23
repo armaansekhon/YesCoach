@@ -5,6 +5,7 @@ import { safeBetter } from './lib/review'
 import { excerpt, scrub } from './lib/scrub'
 import { ignoreRules } from './lib/hints/vocab'
 import { opener } from './lib/open'
+import { shortLine } from './lib/hints/concrete'
 import { nbWorld, turnAt } from './nb.fixture'
 import { buildReportPage } from './lib/report-page'
 import { buildStudyPage } from './lib/study-page'
@@ -81,4 +82,10 @@ test('L6: more secret shapes are taken out before anything is sent', () => {
   for (const leak of ['dXNlcjpodW50ZXIyMjI', 'hunter2pass', 'MIIEowIBAAKCAQEA', '0123456789abcdef0123456789abcdef', 'xoxb-1234567890', 'glpat-abcdefghij', 'hf_abcdefghijklmn']) expect(out).not.toContain(leak)
   // Ordinary words stay.
   expect(scrub('fix the redis cache timeout')).toBe('fix the redis cache timeout')
+})
+
+test('short vague prompts get a short "say a bit more" hint, in their language', () => {
+  expect(shortLine('kb check karna', 'hinglish')).toBe('Thoda aur batao: kya check karna hai, aur kahan (file ya page)?')
+  expect(shortLine('fix login', 'en')).toBe('Say a bit more: what exactly, and where (a file or page)?')
+  expect(shortLine('ok', 'en')).toBeNull()
 })
