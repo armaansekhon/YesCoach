@@ -9,6 +9,7 @@
   "homepage": "https://github.com/armaansekhon/YesCoach",
   "repository": "https://github.com/armaansekhon/YesCoach",
   "license": "MIT",
+  "icon": ".claude-plugin/icon.png",
   "keywords": [
     "coaching",
     "prompting",
