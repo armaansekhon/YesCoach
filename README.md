@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/roast.gif" width="100%" alt="A pixel cartoon. Someone types lazy prompts and an angry coach answers. 'make it better': Better than what? Your ex? 'fix it': Fix what? Your life? 'not working': Neither are you. 'pls bro last time': Drop and give me 20 words. Then a clear prompt, 'Make the header fit phones', and the coach says: Finally.">
+  <img src="docs/roast-mint.gif" width="100%" alt="A pixel cartoon. Someone types lazy prompts and an angry coach answers. 'make it better': Better than what? Your ex? 'fix it': Fix what? Your life? 'not working': Neither are you. 'pls bro last time': Drop and give me 20 words. Then a clear prompt, 'Make the header fit phones', and the coach says: Finally.">
 </p>
 
 <h1 align="center">YesCoach</h1>
@@ -13,13 +13,13 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-30_seconds-e8743f?style=for-the-badge" alt="Install in 30 seconds"></a>
   <a href="#your-data"><img src="https://img.shields.io/badge/no_servers-your_own_Claude_only-1f1c1a?style=for-the-badge" alt="No servers, only your own Claude"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14604a?style=for-the-badge" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8df0a8?style=for-the-badge" alt="MIT license"></a>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/coach-live.gif" width="100%" alt="A rough prompt is typed in Claude Desktop. The coach reads it, then offers a better version with three added lines in green. One click puts it in the message box.">
+  <img src="docs/live-mint.gif" width="100%" alt="A rough prompt is typed in Claude Desktop. The coach reads it, then offers a better version with three added lines in green. One click puts it in the message box.">
 </p>
 
 ## Why this matters
@@ -46,7 +46,7 @@ Then say hello properly with `/coach start`.
 End any prompt with **`??`** and he checks it before it is sent. If only you can know the answer, he asks one short question. If he can work it out, he doesn't bother you.
 
 <p align="center">
-  <img src="docs/coach-asks.gif" width="100%" alt="The prompt 'make the header better ??' is checked. The coach asks what bugs you about the header. Choosing 'Cramped on phones' changes the prompt at once.">
+  <img src="docs/asks-mint.gif" width="100%" alt="The prompt 'make the header better ??' is checked. The coach asks what bugs you about the header. Choosing 'Cramped on phones' changes the prompt at once.">
 </p>
 
 ## He is funny. And strict.
@@ -54,13 +54,13 @@ End any prompt with **`??`** and he checks it before it is sent. If only you can
 He speaks rarely, when you don't expect it, in English or Hinglish.
 
 <p align="center">
-  <img src="docs/coach-jokes.gif" width="100%" alt="The coach's lines: 'Better how? I'm a coach, not a mind reader.' 'Third time. The bug is winning.' 'Raat ke 1 baj gaye. Bug kal bhi yahin milega. So jao.'">
+  <img src="docs/jokes-mint.gif" width="100%" alt="The coach's lines: 'Better how? I'm a coach, not a mind reader.' 'Third time. The bug is winning.' 'Raat ke 1 baj gaye. Bug kal bhi yahin milega. So jao.'">
 </p>
 
 ## Click him
 
 <p align="center">
-  <img src="docs/panel.png" width="100%" alt="The side panel. Now: chat space left, tokens used today, tokens saved and a better way for this task. My week: redos against last week and the habits you are building. Why: what one message used, in three parts.">
+  <img src="docs/panel-mint.png" width="100%" alt="The side panel. Now: chat space left, tokens used today, tokens saved and a better way for this task. My week: redos against last week and the habits you are building. Why: what one message used, in three parts.">
 </p>
 
 | Where | What it tells you |
