@@ -41,11 +41,21 @@ export function bigPaste(o: { lines: number; chars: number }): Band | null {
 }
 
 const ERRORISH = /\b(error|exception|fail(ed|ure|s)?|fatal|panic|traceback|cannot|undefined|denied|refused|timeout|✗|×)\b|^\s+at\s|^E\s/i
-// The error lines with 3 lines either side, at most 80 lines; null when none.
+// The line that names the error. Stack lines ("at …") and passing mentions of
+// "failed" only count where no line names one: a long stack before the error
+// used to fill all the room (2026-12-24).
+const NAMED = /\b\w*(Error|Exception)\b\s*[:(]|\berror(\s+TS\d+)?\s*:|\berror TS\d+|^\s*(FAIL|FATAL|PANIC|panic:|fatal:|Traceback|E\s{2,})|ERR!|[✗✕×]\s/
+const BEFORE = 3
+const AFTER = 4
+const FIRST = 50
+const LAST = 30
+// The error lines with a few lines around each, the first 50 and the last 30 at
+// most; null when none.
 export function trimToError(text: string): string | null {
   const lines = text.split('\n')
+  const named = lines.some(l => NAMED.test(l))
   const keep = new Set<number>()
-  lines.forEach((l, i) => { if (ERRORISH.test(l)) for (let j = Math.max(0, i - 3); j <= Math.min(lines.length - 1, i + 3); j++) keep.add(j) })
+  lines.forEach((l, i) => { if ((named ? NAMED : ERRORISH).test(l)) for (let j = Math.max(0, i - BEFORE); j <= Math.min(lines.length - 1, i + (named ? AFTER : BEFORE)); j++) keep.add(j) })
   if (keep.size === 0) return null
   const out: string[] = []
   let last = -2
@@ -54,7 +64,7 @@ export function trimToError(text: string): string | null {
     out.push(lines[i]!)
     last = i
   }
-  return out.slice(0, 80).join('\n')
+  return (out.length <= FIRST + LAST ? out : [...out.slice(0, FIRST), '…', ...out.slice(-LAST)]).join('\n')
 }
 
 // 3. The same ask again, right after it went wrong.

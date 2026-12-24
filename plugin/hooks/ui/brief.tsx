@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import { claimSlot } from './slot'
+import { card, isApp } from './card'
 import { askAfterStart } from './hints'
 import { DEFAULT_STORY_MODEL, NEXT_LINE, showStory } from './start'
 import { FOLDED_HINT, isFoldedWaiting } from './folded'
@@ -60,6 +61,7 @@ const said = (text: string): CommandRunResult => ({ text, isTextDisplayOnly: tru
 // Plain `/coach`, or a word it does not know: where to go next.
 export const HELP = [
   'yescoach commands:',
+  '/coach settings: turn parts of the coach on or off, and how often he speaks up',
   '/coach start: your story so far, and how the coach works (asks first)',
   "/coach me: today's pro move or principle, made for you",
   '/coach today: your day in pictures',
@@ -67,6 +69,7 @@ export const HELP = [
   '/coach month: your month and all time',
   '/coach why: why your last message took its tokens',
   '/coach checkup: check that the coach itself works',
+  '/coach doctor: see what works in this app',
   '/coach hints: your typing hints (on | off)',
   '/coach guards: the short notes before you send (on | off)',
   '/coach quiet: no typing hints until tomorrow',
@@ -184,10 +187,26 @@ export async function drawHint($: EngineInterface, e: RenderInput<'PromptHint'>,
   return next({ ...e, props: { ...e.props, tail: HINT } })
 }
 
+// `/coach start` from the welcome's button: it says what it reads and asks, as typed.
+async function welcomeStart($: EngineInterface): Promise<void> {
+  await update($, overlay, (): Overlay => null)
+  await $.command.run({ command: 'coach', args: 'start' }).catch(() => $.ui.log('yescoach: type /coach start in the message box.'))
+}
+
 // The first session's welcome, over whatever the band holds beneath; Hide
 // closes it alone.
 async function drawWelcome($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
   const { Box, Button, Text } = $.ui.resolve(e)
+  if (isApp(e.surface)) {
+    return card($.ui.resolve(e), e.surface, {
+      title: 'Hi, I am your coach',
+      body: [<Text>I help you write prompts that work the first time. May I read your past chats on this computer to learn how you work? Reading is free, and nothing is sent without asking you.</Text>],
+      buttons: [
+        <Button key="welcome-yes" label="Yes, read them" variant="primary" onPress={() => welcomeStart($)} />,
+        <Button key="hide" label="Not now" onPress={() => update($, overlay, (): Overlay => null)} />,
+      ],
+    })
+  }
   const [head, ...rest] = welcomeLines()
   return (
     <Box flexDirection="column">

@@ -2,11 +2,15 @@
 // (tool.run, turn.step), free checks may show one band above the prompt with
 // a number and a choice. The prompt is never lost: every failure sends it as
 // typed, and every close puts it back in the box.
+import { attempt } from '../lib/compat'
 import { atom, read, update } from 'claude-code'
 import { claimSlot } from './slot'
+import { card, isApp } from './card'
+import { isOn } from './settings'
 import { cleanText } from '../lib/clean'
 import type { EngineInterface, Next, RenderInput } from 'claude-code'
-import { bigPaste, fullChat, repeatTry, trimToError, wrongModel, type Band, type GuardId } from '../lib/guards/send'
+import { similarity } from '../lib/turns'
+import { bigPaste, fullChat, repeatTry, SAME_AT, trimToError, wrongModel, type Band, type GuardId } from '../lib/guards/send'
 import { check, newLive, noteCall, noteResult, stopStarter, type Live } from '../lib/guards/live'
 import { limitsFor } from '../lib/guards/limits'
 import { intentOf } from '../lib/hints/gate'
@@ -26,8 +30,6 @@ export const GUARD_DROPPED = 'yescoach: one thing before this goes (it was not s
 type Held = NonNullable<GuardHeld>
 const guard = atom({ plugin: 'yescoach', key: 'guard' } as const, null as GuardHeld)
 
-let enabled = true
-export function configureGuards(on: boolean): void { enabled = on }
 
 // ---- Per session: the last prompts and when the last turn ended.
 type Past = { text: string; tokens: number; failed: boolean }
@@ -53,6 +55,18 @@ async function noteChoice($: EngineInterface, id: string, choice: string): Promi
 // Whether the turn that just ended had a failed run (read before its state goes).
 let lastTurnFailed = false
 
+// How many times in a row the same thing was asked (1: once).
+export function guardTries(sid: string): number {
+  const list = recent.get(sid) ?? []
+  const last = list[list.length - 1]
+  if (!last) return 0
+  let n = 1
+  for (let i = list.length - 2; i >= 0 && similarity(list[i]!.text, last.text) >= SAME_AT; i--) n++
+  return n
+}
+// Whether a command failed in the turn that just ended (before guardTurnDone takes it).
+export const turnFailed = (): boolean => lastTurnFailed
+
 export function guardTurnDone(sid: string, text: string, tokens: number, now: number, aborted = false): void {
   const list = recent.get(sid) ?? []
   recent.set(sid, [...list, { text, tokens, failed: aborted || lastTurnFailed }].slice(-3))
@@ -70,7 +84,7 @@ async function quiet($: EngineInterface): Promise<Set<string>> {
   return new Set([...(await muted($)), ...(await brainFlagsOf($)).guards])
 }
 async function off($: EngineInterface): Promise<boolean> {
-  return !enabled || (await $.store.get('guardsOff').catch(() => undefined)) === true
+  return !(await isOn($, 'warnings'))
 }
 // 4c: whether guards are on (the walkthrough lists only what is on).
 export async function guardsOn($: EngineInterface): Promise<boolean> {
@@ -154,6 +168,7 @@ async function sendText($: EngineInterface, text: string, hasRefs: boolean, why:
 // The person's own words around a paste: its first 2 and last 2 lines (final review I2).
 const nonEmpty = (text: string) => text.split('\n').filter(l => l.trim())
 const head = (text: string) => nonEmpty(text).slice(0, 2).join('\n')
+const rest = (text: string) => { const l = text.split('\n'); let left = 2; const at = l.findIndex(x => x.trim() !== '' && left-- === 0); return at < 0 ? '' : l.slice(at).join('\n') }
 const tail = (text: string) => { const l = nonEmpty(text); return l.length > 4 ? l.slice(-2).join('\n') : '' }
 
 // A short brief from this chat, for a fresh one: the last asks, plain.
@@ -185,16 +200,18 @@ async function choose($: EngineInterface, key: string): Promise<void> {
   try {
     switch (key) {
       case 'compact':
-        await $.session.compact({}).catch(err => dbg($, `compact failed: ${err}`))
+        // Not shortened: the prompt goes back in the box, never sent as if it were.
+        if (!(await chatDo($, 'compact'))) return await handBack($, text, "Couldn't shorten this chat. Your prompt is back in the box.")
         return await sendText($, text, hasRefs, 'Pressed Compact first')
       case 'fresh': {
         const b = brief(await $.session.id())
-        await $.session.load({})
+        if (!(await chatDo($, 'clear'))) return await handBack($, text, "Couldn't start a fresh chat. Your prompt is back in the box.")
         passOnce.add(b ? `${b}\n${text}` : text)
         return void (await $.prompt.fill({ text: b ? `${b}\n${text}` : text, mode: 'replace' }))
       }
       case 'trim': {
-        const t = trimToError(text)
+        // Their own first lines go in front anyway: "why does this fail" is no error line.
+        const t = trimToError(rest(text)) ?? trimToError(text)
         const end = tail(text)
         const out = t ? [head(text), t, end && !t.includes(end) ? end : ''].filter(Boolean).join('\n\n') : text
         passOnce.add(out)
@@ -226,6 +243,30 @@ async function choose($: EngineInterface, key: string): Promise<void> {
 }
 
 // Close (and Esc): a held prompt goes back in the box; a live alarm is silenced.
+// Shortens or clears the chat. In an app (Claude Desktop) the session is the
+// host's, which refuses the direct call; the command does it there.
+export async function chatDo($: EngineInterface, what: 'compact' | 'clear'): Promise<boolean> {
+  try {
+    if (what === 'compact') await $.session.compact({})
+    else await $.session.load({})
+    return true
+  } catch (err) {
+    dbg($, `${what}: ${err}; trying the command`)
+  }
+  try {
+    await $.command.run({ command: what })
+    return true
+  } catch (err) {
+    dbg($, `/${what} failed: ${err}`)
+    return false
+  }
+}
+async function handBack($: EngineInterface, text: string, say: string): Promise<void> {
+  passOnce.add(text)
+  await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
+  await $.ui.log(`yescoach: ${say}`)
+}
+
 export async function closeGuard($: EngineInterface): Promise<boolean> {
   const held = await read($, guard)
   if (!held) return false
@@ -297,6 +338,10 @@ export async function guardToolRun($: EngineInterface, name: string, input: unkn
   return r
 }
 
+// In a card the first button is the main one: the choice that helps, sending as it is last.
+const AS_IS = new Set(['send', 'continue', 'keep'])
+export const helpFirst = <T extends { key: string }>(choices: readonly T[]): T[] => [...choices.filter(c => !AS_IS.has(c.key)), ...choices.filter(c => AS_IS.has(c.key))]
+
 // ---- The band: the ?? box's look. A title, a line, the choices, Close.
 export async function drawGuard($: EngineInterface, e: RenderInput<'AbovePrompt'>, next: Next<'ui.render', RenderInput<'AbovePrompt'>>) {
   if (e.props.hasSurvey) return next(e)
@@ -304,7 +349,15 @@ export async function drawGuard($: EngineInterface, e: RenderInput<'AbovePrompt'
   if (!held || (await isTipOpen($))) return next(e)
   const { Box, Button, Text } = $.ui.resolve(e)
   const b = held.band
-  const ours = (
+  const ours = isApp(e.surface) ? card($.ui.resolve(e), e.surface, {
+    title: b.title,
+    body: [b.detail ? <Text dimColor>{b.detail}</Text> : null],
+    buttons: [
+      ...helpFirst(b.choices).map((c, i) => <Button key={`guard-${c.key}`} label={c.label} {...(i === 0 ? { variant: 'primary' as const } : {})} onPress={() => choose($, c.key)} />),
+      <Button key="guard-mute" label="Don't warn me about this" dimColor onPress={() => mute($, b.id)} />,
+      <Button key="guard-close" label="Close" onPress={() => closeGuard($)} />,
+    ],
+  }) : (
     <Box flexDirection="column">
       <Text><Text bold color="text-accent">✦ </Text><Text bold>{b.title}</Text></Text>
       {b.detail ? <Text dimColor>{`  ${b.detail}`}</Text> : null}
@@ -336,6 +389,6 @@ export async function prunePastes($: EngineInterface): Promise<void> {
   const list = await $.fs.list(dir).catch(() => [])
   for (const e of list) {
     const m = /^paste-(\d+)\.txt$/.exec(e.name)
-    if (e.kind === 'file' && m && now - Number(m[1]) > 7 * 86_400_000) await $.fs.remove(`${dir}/${e.name}`).catch(() => undefined)
+    if (e.kind === 'file' && m && now - Number(m[1]) > 7 * 86_400_000) await attempt(() => $.fs.remove(`${dir}/${e.name}`))
   }
 }

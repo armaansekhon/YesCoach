@@ -1,6 +1,12 @@
+import { isApp, noteCoach } from './card'
+import type { Look } from '../../types'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Next, RenderInput, SessionContextUsage } from 'claude-code'
 
+// As yescoach-keys asks (NEEDS).
+const COACH_NEEDS = 16
+const keysReady = atom({ plugin: 'yescoach-keys', key: 'ready' } as const, false)
+const look = atom({ plugin: 'yescoach', key: 'look' } as const, null as Look)
 const contextPct = atom({ plugin: 'yescoach', key: 'contextPct' } as const, null as number | null)
 const contextMeaning = atom({ plugin: 'yescoach', key: 'contextMeaning' } as const, null as boolean | null)
 const statusLineTaken = atom({ plugin: 'yescoach', key: 'statusLineTaken' } as const, null as boolean | null)
@@ -87,6 +93,12 @@ async function line($: EngineInterface, companionFace: boolean): Promise<Line | 
 export async function drawMeter($: EngineInterface, e: RenderInput<'BesidePrompt'>, next: Next<'ui.render', RenderInput<'BesidePrompt'>>, companionFace: boolean) {
   // The cell is asked for only where it is drawn: an unknown viewport is fullscreen here.
   if (offFullscreen(e, false)) return next(e)
+  // In an app the coach himself shows it, where he fits (yescoach-keys draws him).
+  if (isApp(e.surface)) {
+    const coach = e.props.floatColumns >= COACH_NEEDS && (await read($, keysReady)) && (await read($, look))?.coach === true
+    noteCoach(coach)
+    if (coach) return next(e)
+  }
   const l = await line($, companionFace)
   const room = e.props.maxColumns
   if (!l || l.face.length + l.meter.length > room) return next(e)

@@ -2,6 +2,7 @@
 // suggests, our code decides": every check is a rule we can verify, and an
 // answer passes all of them or nothing is shown. Pure (V8's file check is
 // handed in as `existing`).
+import { plainCounts } from '../counts'
 import { cleanText, isCommandLike } from '../clean'
 import { KIND_OF, NO_DONE, NO_WHERE } from './tasks'
 import type { Habit } from './teach'
@@ -121,7 +122,7 @@ const IDENT = /[A-Za-z_$][\w$]*(?:[./:@][\w$]+)+|\b[a-z]+[A-Z][\w$]*|\b[A-Z][a-z
 // Common platform and tool words a prompt may name without the draft having them.
 // Hint study 2026-12-18: the build and work words real prompts use ("APK", "OTA", "KB").
 const KNOWN = new Set(['ios', 'android', 'web', 'mobile', 'claude', 'api', 'json', 'git', 'github', 'readme', 'ui', 'ux', 'iphone', 'ipad', 'mac', 'windows', 'linux',
-  'apk', 'ipa', 'ota', 'kb', 'pr', 'qa', 'uat', 'ci', 'sdk', 'url', 'csv', 'pdf', 'cta', 'faq', 'dsr'])
+  'apk', 'ipa', 'ota', 'kb', 'pr', 'qa', 'uat', 'ci', 'sdk', 'url', 'csv', 'pdf', 'cta', 'faq', 'dsr', 'e.g', 'i.e', 'html', 'css', 'sql'])
 // Hint audit 2026-12-18: list items and headings are capitalised ("as
 // bullets: Done, In progress, Blockers"); they are plain words, not names.
 const PLAIN_CAPS = new Set([
@@ -320,7 +321,9 @@ function rekind(a: ModelAnswer, open: readonly ModelKind[], c: ValidateCtx): Mod
   return null
 }
 
-export function validateAnswer(a: ModelAnswer, c: ValidateCtx): Verdict {
+export function validateAnswer(answer: ModelAnswer, c: ValidateCtx): Verdict {
+  // A made-up size goes; the rest of the addition stands.
+  const a: ModelAnswer = { ...answer, add: plainCounts(answer.add, c.draft) }
   const p = c.pack
   // A1: none means none; the kind must be one we sent as open (repaired:
   // what the addition is about, when that kind is open).
@@ -495,6 +498,39 @@ const sharedRoot = (a: string, b: string): boolean => {
   while (i < a.length && i < b.length && a[i] === b[i]) i++
   return i >= 5
 }
+// The words of a draft that carry its intent, and whether a rewrite still says one.
+const intentWords = (t: string): string[] => wordsOf(t).filter(w => Array.from(w).length >= 3 && !STOP.has(w) && !ASK_WORDS.has(w) && !CHAT.has(w) && !STOP.has(w.replace(/(.)\1+/g, '$1')))
+const saysWord = (w: string, theirs: readonly string[]): boolean =>
+  theirs.some(t => t === w || stem(t) === stem(w) || wordMatches(w, t) || sharedRoot(w, t) || typo(w, t)) || (SHORT[w] !== undefined && SHORT[w].every(x => theirs.includes(x)))
+// The share of the draft's intent words a rewrite keeps, 0 to 1 (each word once).
+export function keptShare(text: string, draft: string): number {
+  const mine = intentWords(draft)
+  const theirs = wordsOf(text)
+  return mine.length === 0 ? 1 : mine.filter(w => saysWord(w, theirs)).length / mine.length
+}
+
+// A long rewrite must carry over word for word: mentions, links, paste chips,
+// paths and file names, identifiers, numbers.
+const EXACT = /\[(?:Pasted text|Image)[^\]]*\]|https?:\/\/\S+|@[\w./-]+|[\w-]+(?:[/._][\w-]+)+|\b[a-z]+[A-Z]\w*|\d+/g
+// What the draft says not to do: "dont touch the login screens".
+export const LIMIT = /\b(?:do not|don['’]?t|dont|never|without|avoid|mat|nahi)\b([^.,;!?\n]*)/gi
+// The first thing of the draft a rewrite lost, or null: an exact token, a limit, too much of the ask.
+// `share`: how much of the ask must stay; a short draft says it in few words, so less.
+export function lost(text: string, draft: string, share = 0.6): string | null {
+  const low = lower(text)
+  for (const m of draft.match(EXACT) ?? []) {
+    const t = lower(m).replace(/[.,;:!?)]+$/, '')
+    if (!low.includes(t)) return t
+  }
+  const theirs = wordsOf(text)
+  for (const m of draft.replace(RHETORICAL, ' ').matchAll(LIMIT)) {
+    const about = intentWords(m[1]!).slice(0, 4)
+    if (about.length === 0) continue
+    if (negators(text) === 0 || about.filter(w => saysWord(w, theirs)).length < about.length / 2) return m[0].trim()
+  }
+  return keptShare(text, draft) < share ? 'too much of the ask' : null
+}
+
 export type BestDrop =
   | 'B-vague' | 'B-empty' | 'B-command' | 'B-long' | 'B-slot' | 'B-facts' | 'B-names' | 'B-action' | 'B-negation' | 'B-intent' | 'B-lang' | 'B-obey'
   | 'B-same' | 'B-file' | 'B-weak-file' | 'B-advice' | 'B-muted' | 'B-type'
@@ -520,9 +556,11 @@ function sentenceFault(x: string, c: BestCtx, values: ReadonlyMap<string, string
   if (files.some(f => !strongFile(f, c.gain))) return 'B-weak-file'
   if (BANNED.some(w => lower(bare(x)).includes(w))) return 'B-advice'
   if (OBEY.test(x)) return 'B-obey'
-  if (vagueFinish(x)) return 'B-vague'
+  if (vagueFinish(x) || STUB.test(x)) return 'B-vague'
   return null
 }
+// A heading with nothing after it, or a line that names no thing (Desktop run 2026-12-24).
+const STUB = /^(steps( to (reproduce|see it))?|expected|actual|where|platforms?)\s*[.:]?$|\bthe platforms? (I|you) use\b/i
 
 // Why a file slot may not be used: not sent, gone, or a weak match.
 function fileFault(id: string, p: Pack, existing: ReadonlySet<string>, gain: number): 'B-slot' | 'B-file' | 'B-weak-file' | null {
@@ -560,7 +598,7 @@ export function mendSentence(x: string, first: boolean, bad: (clause: string) =>
 
 export function validateBest(best: string, c: BestCtx): BestVerdict {
   const p = c.pack
-  const raw = toSlots(cleanText(best).trim(), p, c.draft)
+  const raw = toSlots(plainCounts(cleanText(best).trim(), c.draft), p, c.draft)
   if (raw === '') return { drop: 'B-empty' }
   // M4: put in the box, `/` runs a command and `!` a shell line.
   if (isCommandLike(raw)) return { drop: 'B-command' }
@@ -600,10 +638,7 @@ export function validateBest(best: string, c: BestCtx): BestVerdict {
   if (countWords(b) > MAX_BEST_WORDS) return { drop: 'B-long' }
   // Live run 2026-12-18: a rewrite may say "verification" for "verify", "the
   // knowledge base" for "kb", or turn "where is" into "find": the same ask.
-  const mine = wordsOf(c.draft).filter(w => Array.from(w).length >= 3 && !STOP.has(w) && !ASK_WORDS.has(w) && !CHAT.has(w) && !STOP.has(w.replace(/(.)\1+/g, '$1')))
-  const theirs = wordsOf(bare(b))
-  const keptWords = mine.filter(w => theirs.some(t => t === w || stem(t) === stem(w) || wordMatches(w, t) || sharedRoot(w, t) || typo(w, t)) || (SHORT[w] ?? []).every(x => theirs.includes(x)) && SHORT[w] !== undefined)
-  if (mine.length > 0 && keptWords.length / mine.length < 0.6) return { drop: 'B-intent' }
+  if (keptShare(bare(b), c.draft) < 0.6) return { drop: 'B-intent' }
   if (negators(b) < negators(c.draft) - rhetorical(c.draft)) return { drop: 'B-negation' }
   if (c.muted.kinds.has('best') || [...c.muted.pairs].some(x => x.endsWith('|best'))) return { drop: 'B-muted' }
   const files = slotIds(b).filter(id => id.startsWith('F')).map(id => p.files.find(f => f.id === id)!)

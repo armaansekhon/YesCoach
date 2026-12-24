@@ -19,7 +19,7 @@ const answer = (a: A): ModelCompleteResult => ({
   usage: USAGE,
 })
 const TITLE = '✦ Suggested prompt'
-const SETTINGS = { liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' as const }
+const SETTINGS = { style: 'complete' as const, liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' as const }
 
 type Model = (draft: string) => ModelCompleteResult | Promise<ModelCompleteResult>
 
@@ -28,7 +28,7 @@ function world(o: { planUsed?: number; files?: string[]; gone?: string[]; store?
   configureHints(SETTINGS)
   let now = NOW
   const timers: { at: number; fn: () => void; off: boolean }[] = []
-  const store = new Map<string, unknown>(Object.entries({ hintConsent3: 'yes', hintFirstOnAt: NOW - 30 * 86_400_000, ...o.store }))
+  const store = new Map<string, unknown>(Object.entries({ hintConsent5: 'yes', hintFirstOnAt: NOW - 30 * 86_400_000, ...o.store }))
   const box = { text: '', cursor: 0 }
   const logs: string[] = []
   const prompts: string[] = []
@@ -110,7 +110,7 @@ function world(o: { planUsed?: number; files?: string[]; gone?: string[]; store?
       edited = deco.map(d => d.virtualText ?? '').join('')
       await flush()
     },
-    async pause(ms = 800) {
+    async pause(ms = 12_000) {
       now += ms
       for (const t of timers.filter(x => !x.off && x.at <= now)) {
         t.off = true
@@ -282,7 +282,7 @@ test('R17 typing on past a hint mid-sentence: the longer draft gets a hint again
   w.model(d => answer({ k: 'done', add: ' — done when it follows the system setting', best: `${d.charAt(0).toUpperCase()}${d.slice(1)}. Done when it follows the system setting on iOS and Android.`, adds: ['done', 'platform'], gain: 3 }))
   await w.type('add dark mode to the')
   // Stopped after "the": still writing, so the longer pause.
-  await w.pause(2300)
+  await w.pause(4100)
   see(w, something(w.screen()))
   await w.type(' settings screen please')
   await w.pause()
@@ -448,9 +448,10 @@ test('R35 the "Added" row reads as plain words', () => {
 // ---- Live run 2026-12-18 (later): the author's real run-on drafts, typed in
 // bursts with mid-sentence pauses long enough to start a call each time.
 async function bursty(w: W, chunks: string[]) {
-  for (const c of chunks) {
+  // Breaths between the bursts, then a real stop at the end.
+  for (const [i, c] of chunks.entries()) {
     await w.type(c)
-    await w.pause()
+    await w.pause(i < chunks.length - 1 ? 1500 : undefined)
   }
 }
 const SUB = ['ok so we need to integrate', ' the subscription in the app', ' but first we need to check the kb', ' as well also we need research', ' about it first how we are going', ' to impliment it']
@@ -461,7 +462,7 @@ test('R40 the run-on subscription draft, typed in six bursts: the finished draft
   w.model(d => answer({ k: 'shape', add: ' — 2-3 options with trade-offs, no code yet', best: d.length > 150 ? SUB_BEST : '', adds: ['options', 'constraints'], gain: 2 }))
   await bursty(w, SUB)
   see(w, best(w.screen()))
-  expect(w.screen()).toContain('research 2-3 ways')
+  expect(w.screen()).toContain('research a few ways')
   expect(w.screen()).not.toContain('= ?')
 })
 
@@ -488,9 +489,9 @@ test('R43 natural pauses: stopping mid-phrase ("… and", "… we need to") wait
   const w = world({ replies: true })
   w.model(() => answer({ k: 'shape', best: '', gain: 2 }))
   await w.type('we need to implement the subscription plan and')
-  await w.pause(900)
+  await w.pause(2500)
   expect(w.prompts.length).toBe(0)
-  await w.pause(1500)
+  await w.pause(1600)
   expect(w.prompts.length).toBe(1)
 })
 
@@ -504,7 +505,7 @@ test('R44 (live log 9940d0a2) one weak file in a good suggested prompt is cut at
   }))
   await bursty(w, ['we have to implemnt the checkout and plans flow', ' but should reserch it well first'])
   see(w, best(w.screen()))
-  expect(w.screen().replace(/\s+/g, ' ')).toContain('research it well first. Give 2–3 options')
+  expect(w.screen().replace(/\s+/g, ' ')).toContain('research it well first. Give a few options')
   expect(w.screen()).not.toContain('{F')
   expect(w.screen()).not.toContain('for a better result')
 })
@@ -571,4 +572,57 @@ test('R51 a code draft whose suggested prompt adds one real thing (a short plan 
   await bursty(w, ['option b is fine implmnt it', ' no subagents just do it yourself quickly'])
   see(w, best(w.screen()))
   expect(w.screen()).not.toContain('for a better result')
+})
+
+// ---- 2026-12-24: the author's report: hints ran many times while still typing, and long prompts got nothing.
+test('R60 a draft typed in six bursts asks the model once, at the end, never in between', async () => {
+  const w = world({ replies: true })
+  w.model(() => answer({ k: 'shape', best: SUB_BEST, adds: ['options'], gain: 2 }))
+  for (const c of SUB.slice(0, -1)) {
+    await w.type(c)
+    await w.pause(1500)
+    expect(w.prompts.length).toBe(0)
+    expect(w.screen()).toBe('')
+  }
+  await w.type(SUB.at(-1)!)
+  await w.pause()
+  expect(w.prompts.length).toBe(1)
+  expect(best(w.screen())).toBe(true)
+})
+
+test('R61 typing on past a hint makes the next wait longer', async () => {
+  const w = world({ replies: true })
+  w.model(() => answer({ k: 'shape', best: SUB_BEST, adds: ['options'], gain: 2 }))
+  await w.type(SUB.slice(0, 3).join(''))
+  await w.pause(2100)
+  expect(w.prompts.length).toBe(1)
+  await w.type(' and the team wants to know how much work it takes for both phones')
+  await w.pause(2100)
+  expect(w.prompts.length).toBe(1)
+  await w.pause(2000)
+  expect(w.prompts.length).toBe(2)
+})
+
+test('R62 a prompt over 400 characters: no model call, one line pointing to ??, once', async () => {
+  const w = world({ replies: true })
+  // Typed, not one big edit (that is a paste).
+  for (let i = 0; i < 8; i++) await w.type(`${i ? ' ' : ''}the date is lost when the user goes back and the price stays old`)
+  await w.pause()
+  expect(w.prompts.length).toBe(0)
+  expect(w.screen()).toContain('end it with ??')
+  await w.type(' and one more thing about the coupon field on the summary')
+  await w.pause()
+  expect(w.prompts.length).toBe(0)
+  expect(w.screen()).not.toContain('end it with ??')
+})
+
+test('R63 (Desktop run) an empty heading and "the platforms I use" are cut from a suggested prompt', async () => {
+  const w = world()
+  w.model(() => answer({ k: 'error', best: 'Fix the login box that is not showing. Steps to reproduce. Expected: the box shows on load. Check the platforms I use.', adds: ['expected'], gain: 3 }))
+  await w.type('fix the login box that is not showing')
+  await w.pause()
+  const text = w.screen().replace(/\s+/g, ' ')
+  expect(text).toContain('Expected: the box shows on load.')
+  expect(text).not.toContain('Steps to reproduce.')
+  expect(text).not.toContain('platforms I use')
 })

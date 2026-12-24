@@ -1,0 +1,17 @@
+{
+  "name": "yescoach-keys",
+  "version": "0.2.0",
+  "description": "Terminal keys (Tab, →, Esc on a typing hint), the spinner tip, and the moving coach beside the message box in Claude Desktop, for yescoach. Installed with yescoach; needs no setup.",
+  "author": {
+    "name": "Armaan Sekhon",
+    "url": "https://github.com/armaansekhon"
+  },
+  "homepage": "https://github.com/armaansekhon/YesCoach",
+  "repository": "https://github.com/armaansekhon/YesCoach",
+  "license": "MIT",
+  "icon": ".claude-plugin/icon.png",
+  "keywords": [
+    "yescoach"
+  ],
+  "types": "./types/index.d.ts"
+}

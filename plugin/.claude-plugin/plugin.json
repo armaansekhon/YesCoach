@@ -1,6 +1,6 @@
 {
   "name": "yescoach",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "A coach that teaches you to use Claude Code (and any AI) better, from your own local history: typing hints, a check before you send, a daily report, and one pro move a day.",
   "author": {
     "name": "Armaan Sekhon",
@@ -21,12 +21,8 @@
     "scope": {
       "type": "string",
       "title": "Scope",
-      "description": "Coach from all your projects, or only the current repo.",
-      "default": "all",
-      "options": [
-        "all",
-        "repo"
-      ]
+      "description": "Coach from all your projects, or only the current repo: all, or repo.",
+      "default": "all"
     },
     "retentionDays": {
       "type": "number",
@@ -50,7 +46,7 @@
       "type": "string",
       "title": "Review model",
       "description": "The model that checks a prompt before you send it.",
-      "default": "claude-sonnet-5-5"
+      "default": "sonnet"
     },
     "nudgeHour": {
       "type": "number",
@@ -67,20 +63,20 @@
     "liveHints": {
       "type": "boolean",
       "title": "Live typing hints",
-      "description": "While you type, one short dim addition after your draft when it would make the prompt work better (the error Claude just hit, the file \"it\" means, a finish line, where to look); → takes it. On by default; turn it off here.",
+      "description": "When you pause while typing: a clear version of your prompt, or one free line when it helps (the error Claude just hit, the file \"it\" means). On by default; turn it off here.",
       "default": true
     },
     "aiHints": {
       "type": "boolean",
       "title": "AI typing hints",
-      "description": "A small model gets your unsent draft (secrets taken out), a few of your file names and past-prompt summaries, the last error line Claude saw and the first line of Claude's last answer, and suggests how to finish your sentence (→ adds it) and a short rewrite of your prompt (Tab uses it). Asks once before anything is sent. Off: local additions only.",
+      "description": "When you pause, the hint model gets your unsent draft, your last few messages in this chat and most of Claude's last answer (secrets taken out), and rewrites what you typed so Claude understands it the first time. It adds the details that are missing, each on its own line; Tab uses it. Asks once before anything is sent. Off: free local lines only.",
       "default": true
     },
     "hintModel": {
       "type": "string",
       "title": "Hint model",
-      "description": "The model that writes typing hints.",
-      "default": "haiku"
+      "description": "The model that writes typing hints. sonnet: best in our tests. haiku: lighter on your plan, but it loses details more often.",
+      "default": "sonnet"
     },
     "hintDailyCalls": {
       "type": "number",
@@ -92,11 +88,7 @@
       "type": "string",
       "title": "Hint profile",
       "description": "normal: as shipped (a gap after ignored suggestions, 15 a session, some held back to measure). test: for trying it out (no gap, no cap, nothing held back, a faint ✓ when a draft is fine).",
-      "default": "normal",
-      "options": [
-        "normal",
-        "test"
-      ]
+      "default": "normal"
     },
     "guards": {
       "type": "boolean",
@@ -105,6 +97,9 @@
       "default": true
     }
   },
+  "dependencies": [
+    "yescoach-keys"
+  ],
   "types": "./types/index.d.ts",
   "network": {
     "hosts": []

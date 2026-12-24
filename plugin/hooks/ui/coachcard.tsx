@@ -11,6 +11,7 @@ import { openPage } from '../lib/open'
 import { buildStudyPage } from '../lib/study-page'
 import { logMove, todayPick } from './picks'
 import { claimSlot } from './slot'
+import { card as lessonCard, isApp } from './card'
 
 const card = atom({ plugin: 'yescoach', key: 'card' } as const, null as CardOpen)
 
@@ -44,6 +45,19 @@ export async function drawCard($: EngineInterface, e: RenderInput<'AbovePrompt'>
   const open = await read($, card)
   if (!open || e.props.hasSurvey) return next(e)
   const { Box, Button, Text } = $.ui.resolve(e)
+  if (isApp(e.surface)) {
+    const ours = lessonCard($.ui.resolve(e), e.surface, {
+      title: open.hook,
+      body: [open.example ? <Text dimColor>{`You wrote: ${open.example}`}</Text> : null, <Text>{open.tryNow}</Text>],
+      buttons: [
+        <Button key="card-study" label="Show me how" variant="primary" onPress={() => { void openStudy($, open.id).catch(err => $.ui.log(`yescoach study: ${err}`, { to: 'debug' })) }} />,
+        <Button key="card-try" label="I'll try it" onPress={() => say($, open.id, 'try')} />,
+        <Button key="card-not" label="Not for me" onPress={() => say($, open.id, 'not-for-me')} />,
+        <Button key="card-close" label="Close" onPress={() => closeCard($)} />,
+      ],
+    })
+    return <Box flexDirection="column">{await next(e)}{ours}</Box>
+  }
   return (
     <Box flexDirection="column">
       {await next(e)}

@@ -1,3 +1,4 @@
+import { attempt } from './compat'
 import type { EngineInterface } from 'claude-code'
 import { parseLine } from './parse'
 import { configDir, dataDir } from './paths'
@@ -180,8 +181,9 @@ async function upsertMonth($: EngineInterface, path: string, incoming: Turn[], d
       await $.fs.write(path, text)
       return added
     }
-    const r = text === '' && version > 0 ? await $.fs.remove(path, { ifVersion: version }).then(d => d.isDeleted)
-      : await $.fs.write(path, text, { ifVersion: version }).then(s => s.isSet)
+    const r = (text === '' && version > 0 && (await attempt(() => $.fs.remove(path, { ifVersion: version })))?.isDeleted)
+      // Also where the file cannot be removed (an older Claude Code): left empty.
+      || await $.fs.write(path, text, { ifVersion: version }).then(s => s.isSet)
     if (r) return added
   }
   throw new Error(`yescoach: ${path} kept changing`)
@@ -270,7 +272,7 @@ export async function ingest($: EngineInterface, opts: IngestOptions): Promise<{
   const dropped = new Set(produced.keys())
   let added = 0
   for (const m of [...months].sort()) {
-    if (m < cutMonth) await $.fs.remove(monthFile(data, m)).catch(() => undefined)
+    if (m < cutMonth) await attempt(() => $.fs.remove(monthFile(data, m)))
     else added += await upsertMonth($, monthFile(data, m), incoming.get(m) ?? [], dropped, cutoff)
   }
 

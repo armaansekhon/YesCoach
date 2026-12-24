@@ -1,185 +1,161 @@
 <p align="center">
-  <img src="docs/coach.svg" width="130" alt="The YesCoach coach, waving">
-</p>
-
-<h1 align="center">YesCoach</h1>
-
-<p align="center">
-  A coach that lives inside Claude Code.<br>
-  It reads how you actually work, then shows you — with your own prompts — how to get more done with less back-and-forth.
+  <img src="docs/banner.gif" width="100%" alt="YesCoach. You will talk to AI for thousands of hours. Get good at it.">
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f7a48" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/your%20history-never%20leaves%20your%20Mac-1f7a48" alt="Your history never leaves your machine">
+  <b>A coach that lives inside Claude Desktop and Claude Code.</b><br>
+  He fixes your prompt while you type, asks when it isn't clear, and teaches you one habit at a time.
 </p>
 
 <p align="center">
-  <img src="docs/story.gif" width="100%" alt="The /coach start story: the coach walks through your numbers, what you do well, what costs you, and a lesson built on your own prompt">
+  <a href="#install"><img src="https://img.shields.io/badge/install-30_seconds-a5380c?style=for-the-badge" alt="Install in 30 seconds"></a>
+  <a href="#your-data"><img src="https://img.shields.io/badge/no_servers-your_own_Claude_only-1f1c1a?style=for-the-badge" alt="No servers, only your own Claude"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f8bd3f?style=for-the-badge" alt="MIT license"></a>
 </p>
 
-<p align="center"><sub>That's <code>/coach start</code>. Every number and prompt in it is yours — the one above is demo data.</sub></p>
+<br>
 
----
+<p align="center">
+  <img src="docs/coach-live.gif" width="100%" alt="A rough prompt is typed in Claude Desktop. The coach reads it, then offers a better version with three added lines in green. One click puts it in the message box.">
+</p>
 
-## Try it
+## Why this matters
+
+You already talk to AI every day. You will do it for the rest of your working life.
+
+Most people never get better at it. They type, get the wrong thing, and type again. **The second try is where your time goes.**
+
+YesCoach stands next to your message box and closes that gap, one prompt at a time. After a while you write the good version yourself. That is the point: he is trying to lose his job.
+
+## Install
 
 ```text
 /plugin marketplace add armaansekhon/YesCoach
 /plugin install yescoach@yescoach
-/coach start
 ```
 
-It asks before it reads anything, and it never sends your history anywhere.
+Restart Claude, open a chat and start typing. He will be there.
 
----
+Then say hello properly with `/coach start`.
 
-## Why
+## When you are vague, he asks
 
-Most of the time lost with AI isn't the model being wrong. It's the second try:
+End any prompt with **`??`** and he checks it before it is sent. If only you can know the answer, he asks one short question. If he can work it out, he doesn't bother you.
 
-> **you:** fix the login page, same as before
-> **Claude:** *(guesses which page, which bug, what "before" means)*
-> **you:** no, the other one…
+<p align="center">
+  <img src="docs/coach-asks.gif" width="100%" alt="The prompt 'make the header better ??' is checked. The coach asks what bugs you about the header. Choosing 'Cramped on phones' changes the prompt at once.">
+</p>
 
-YesCoach counts how often your prompts work on the **first try**, finds the habits behind the misses, and teaches you one fix at a time — using the exact prompts you wrote.
+## He is funny. And strict.
 
----
+He speaks rarely, when you don't expect it, in English or Hinglish.
 
-## What it does
+<p align="center">
+  <img src="docs/coach-jokes.gif" width="100%" alt="The coach's lines: 'Better how? I'm a coach, not a mind reader.' 'Third time. The bug is winning.' 'Raat ke 1 baj gaye. Bug kal bhi yahin milega. So jao.'">
+</p>
 
-<table>
-<tr>
-<td width="50%" valign="top">
+## Click him
 
-### `/coach start`
-A one-time story of your last 30 days, in English or Hinglish. Your numbers, the habits that cost you, and short lessons built on your own prompts. You move through it at your own pace.
+<p align="center">
+  <img src="docs/panel.png" width="100%" alt="The side panel. Now: chat space left, tokens used today, tokens saved and a better way for this task. My week: redos against last week and the habits you are building. Why: what one message used, in three parts.">
+</p>
 
-</td>
-<td width="50%" valign="top">
-
-### `/coach today`
-A daily report in your browser: how many prompts worked first try against your usual, tokens used, second tries, a calendar of your days, and **today's pro move**.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### While you type
-A short hint above your prompt box when one detail would help — the file, the error, what "done" means — with an **Add** button. Works in the terminal, Claude Desktop and your IDE. End a prompt with **`??`** and the coach checks it before it's sent.
-
-</td>
-<td valign="top">
-
-### `/coach me`
-Today's pick as a card above your prompt box: one thing to try, why it fits you, and the exact command to copy.
-
-</td>
-</tr>
-</table>
-
-<details>
-<summary><b>See the daily report</b></summary>
-<br>
-<img src="docs/report.png" width="100%" alt="The daily report: today at a glance, tokens used, today's pro move with a terminal replay, and a calendar of your days">
-</details>
-
-<details>
-<summary><b>See a lesson up close</b></summary>
-<br>
-<img src="docs/story-lesson.png" width="100%" alt="A lesson: your prompt on the left, what Claude had to guess, and the better version on the right">
-<p>Left: what you wrote and what Claude had to guess. Right: the same ask, done right.</p>
-</details>
-
-<details>
-<summary><b>See it in Hinglish</b></summary>
-<br>
-<img src="docs/story-hinglish.png" width="100%" alt="The story in Hinglish">
-</details>
-
----
-
-## One new thing a day
-
-YesCoach ships with a library of **111 things worth learning**, each with a short study page — what it is, why it works, steps, a worked example, mistakes to avoid, and practice.
-
-| Claude Code features (70) | Habits that work with any AI (41) |
+| Where | What it tells you |
 |---|---|
-| `/goal` — keep going until it's really done | Say what "done" looks like |
-| `/fork` — split the work, keep your focus | Give the goal *and* the why |
-| Claude in Chrome — let it test its own fix | Give it a way to check its own work |
-| `/loop`, `/schedule` — let Claude do the waiting | Plan before big changes |
-| worktrees, subagents, hooks, skills, MCP… | Correct early, and be specific… |
+| **Now** | Space left in this chat, today's tokens, and a better way to do this task: plan mode, the right model, or a skill you already have |
+| **Learn** | One plain tip that fits how you work |
+| **My week** | Are you getting better? Fewer redos, new habits, and what your prompts were missing |
+| **Why?** | What a message cost, in one sentence and one bar |
 
-Each day you get **one** pick, chosen from your own history. It never suggests something you already use.
+He also learns from you. Press **Not helpful?**, say why, and he changes.
+
+## Where it works
+
+| | Claude Desktop | Terminal |
+|---|:-:|:-:|
+| Better prompt while you type | ✓ | ✓ |
+| `??` check and questions | ✓ | ✓ |
+| Warnings: full chat, huge paste, going in circles | ✓ | ✓ |
+| The coach himself, his jokes | ✓ | |
+| Side panel | ✓ | ✓ |
+
+Write in English, Hindi or Hinglish. He answers the same way.
+
+## Reports
+
+`/coach start` tells the story of your last 30 days. `/coach today` and `/coach week` show how it is going. They are pages on your own computer.
 
 <details>
-<summary><b>See the study page</b></summary>
+<summary><b>See the story</b></summary>
 <br>
-<img src="docs/study.png" width="100%" alt="The study page">
+<img src="docs/story.gif" width="100%" alt="The /coach start story, with demo data">
 </details>
-
----
-
-## How it works
-
-```mermaid
-flowchart LR
-  H[Your Claude Code history<br/>on your machine] --> Y((YesCoach))
-  Y --> N[First tries · tokens · second tries<br/>per day]
-  Y --> P[Your patterns<br/>long chats · repeat checks · big changes]
-  N --> R[Daily report]
-  P --> T[Today's pick]
-  T --> R
-  T --> M["/coach me"]
-```
-
----
 
 ## Your data
 
-- **Read locally.** Your history stays on your machine. Coach data lives in `~/.claude/yescoach`.
-- **Sent only when you say yes** — and only to your own Claude account:
-  - `/coach start` → *Write it*: your numbers and up to 7 short prompt lines, so Opus can write the story in the coach's voice (about $0.30). *Simple version* sends nothing.
-  - `??` checks and AI hints: that one draft.
-- **Secrets removed first** — keys, tokens, passwords, private keys and emails.
-- **Never writes into your project.** Pages are local files that load nothing from the internet.
+**There is no YesCoach server.** Your history is read on your computer and kept in `~/.claude/yescoach`. What the AI needs goes only to your own Claude account, with keys, passwords and emails removed first.
+
+| When | What is sent |
+|---|---|
+| You type, **after you say yes once** | Your draft, your last few messages, most of Claude's last answer, your notes to the coach, and the names of your skills |
+| You end a prompt with `??` | That prompt, a little of the chat, and up to 3 short past prompts like it |
+| You pick *Write it* in `/coach start` | Your numbers and up to 7 short prompt lines |
+
+It uses a little of your Claude plan. Say no, and you still get the free tips.
 
 <details>
-<summary><b>Security details</b></summary>
+<summary><b>How he keeps suggestions safe</b></summary>
 <br>
 
-- Text from a model or your history is cleaned of hidden characters (zero-width, bidi, Unicode tags) and terminal codes before it's shown, put in your box, or sent.
-- A suggested prompt is held back if it would start a command (`/`, `!`, `#` or look-alikes), add new actions, add links, or say "ignore instructions".
-- Local pages carry a strict Content-Security-Policy.
-- Pastes saved by a guard are deleted after 7 days.
+- He never sends a prompt by himself. It goes when you press the button.
+- A suggestion is dropped if it adds a new action, invents a file or a fact, loses something you said, or tells Claude to ignore instructions.
+- Text from a model or your history is cleaned of hidden characters before it is shown.
+- He never writes into your project.
 
-Found a problem? Please open an issue.
+Found a problem? Please [open an issue](https://github.com/armaansekhon/YesCoach/issues).
 
 </details>
 
----
+<details>
+<summary><b>All commands</b></summary>
+<br>
 
-## Settings
+| Command | |
+|---|---|
+| `??` | End a prompt with it to get a better one |
+| `/coach` | Open the side panel in Desktop |
+| `/coach start` | Your story so far |
+| `/coach today` · `week` · `month` | Your reports |
+| `/coach me` | One tip for today |
+| `/coach why` | What your last message used |
+| `/coach settings` | Turn parts on or off, and choose how often he speaks |
+| `/coach quiet` | No suggestions until tomorrow |
+| `/coach doctor` | Check what works on your computer |
 
-`claude plugin configure yescoach`
+</details>
 
-| Option | Default | |
-|---|---|---|
-| `scope` | `all` | All your projects, or only the current repo |
-| `retentionDays` | `30` | How much history to keep |
-| `reviewTrigger` | `??` | End a prompt with this to have it checked |
-| `storyModel` | `opus` | Writes your story, only after your yes |
-| `liveHints` | `true` | Hints while you type |
-| `nudgeHour` | `19` | When "your day is ready" appears; `-1` turns it off |
+<details>
+<summary><b>Something not working?</b></summary>
+<br>
 
-Turn things off any time: `/coach hints off`, `/coach guards off`, `/coach quiet`.
+- **Needs Claude Code 2.1.300 or newer.** The moving coach and the terminal keys need 2.1.333. In Claude Desktop, choose *Check for Updates*, then restart.
+- **You don't see him:** he appears once a chat has started, in the Code tab, in chats that run on your own computer.
+- **Still nothing:** type `/coach doctor`.
 
----
+</details>
+
+## Support YesCoach
+
+It is free and open source, made by one person.
+
+- **[Star it](https://github.com/armaansekhon/YesCoach)** so more people find it
+- **[Share an idea or a bug](https://github.com/armaansekhon/YesCoach/issues)**
+- Send it to one friend who types "make it better"
+
+<br>
 
 <p align="center">
-  <img src="docs/coach.svg" width="56" alt=""><br>
+  <img src="docs/coach.svg" width="64" alt=""><br>
   Made by <b>Armaan Sekhon</b> · <a href="LICENSE">MIT</a><br>
-  <sub>An independent project, not affiliated with Anthropic.</sub>
+  <sub>The pictures use demo data. An independent project, not affiliated with Anthropic.</sub>
 </p>

@@ -92,3 +92,13 @@ test('limits from history: the p90 of tokens and median files for the kind, defa
   const hist = Array.from({ length: 10 }, (_, i) => turn({ kind: 'bugfix', tokens: (i + 1) * 1_000_000, files: Array.from({ length: i % 3 + 1 }, (_, j) => `f${j}`) }))
   expect(limitsFor(hist, 'bugfix')).toEqual({ tokensP90: 10_000_000, filesMedian: 2 })
 })
+
+test('keep only the error part: the line that names the error is kept, even after a long stack', () => {
+  const stack = Array.from({ length: 400 }, (_, i) => `  at step ${i} (src/file${i}.ts:${i}:3)`).join('\n')
+  const t = trimToError(`${stack}\nTypeError: cannot read properties of undefined\n    at total (src/price.ts:14:9)`)!
+  expect(t).toContain('TypeError: cannot read properties of undefined')
+  expect(t).toContain('src/price.ts:14:9')
+  expect(t.split('\n').length).toBeLessThan(12)
+  // No line names one: the lines that look like it, as before.
+  expect(trimToError('step 1 ok\nthe upload was refused\nstep 3 ok')).toContain('refused')
+})

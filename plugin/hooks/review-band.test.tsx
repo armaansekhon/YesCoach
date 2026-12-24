@@ -91,7 +91,7 @@ const dec = new TextDecoder()
 const COMPOSER: PromptOrigin = { kind: 'composer' }
 const DRAFT = 'fix the cards on the community screen'
 // The engine shows it as `Prompt dropped by a hook: <reason>`.
-const DROP = 'yescoach: checking your prompt (it was not sent yet)'
+const DROP = 'yescoach: checking your prompt first (not sent). See the box above your message.'
 const ANSWER = { good: 'clear goal: the cards on the community screen', add: 'which phones · what "fixed" looks like (done-when)', better: 'Fix the CommunityCard layout only. Check iOS and Android.\nDone when: screenshots of both look right.' }
 const USAGE = { input_tokens: 300, output_tokens: 80, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const BAND = {
@@ -164,12 +164,14 @@ function world(t: Engine, on: On, opts: { history?: Turn[]; answer?: (e: ModelCo
   })
   // The engine beneath: what entered, and the turn each starts inside next(e).
   const entered: { text: string; origin: PromptOrigin }[] = []
+  const pictures: number[] = []
   const turns: string[] = []
   on('prompt.submit', async (_, e) => {
     const fails = opts.submitFails?.(e.text)
     if (fails === 'drop') return { drop: 'a hook beneath said no' }
     if (fails === 'reject') throw new Error('the session is ending')
     entered.push({ text: e.text, origin: e.origin })
+    if (e.attachments) pictures.push(e.attachments.length)
     rows.push({ role: 'user', text: e.text, uuid: `row-${entered.length}`, toolUses: [] })
     await t.turn.start({ text: e.text, turnId: `turn-${entered.length}` })
     return { text: e.text }
@@ -202,13 +204,21 @@ function world(t: Engine, on: On, opts: { history?: Turn[]; answer?: (e: ModelCo
     return { value: await a }
   })
   const settle = async () => { for (let i = 0; i < 30; i++) await clock.settle() }
+  on('prompt.edit', (_, e) => ({ text: e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end), cursor: e.start + e.inputText.length }) as never)
   return {
     box,
+    async pass(ms: number) { await clock.advance(ms); await settle() },
+    // Typing `input` at the end of `text`.
+    async edit(text: string, input: string) {
+      box.text = text + input
+      await (t.prompt as unknown as { edit: (e: unknown) => Promise<unknown> }).edit({ text, cursor: text.length, start: text.length, end: text.length, inputText: input })
+      await settle()
+    },
     // 4a: the help ledger lines written so far.
     ledger: () => [...files].filter(([p]) => /\/help-\d{4}-\d{2}\.jsonl$/.test(p)).flatMap(([, b]) => dec.decode(b).split('\n').filter(Boolean).map(l => JSON.parse(l) as Record<string, unknown>)),
     // 4b: the idea log lines written so far.
     ideaLog: () => [...files].filter(([p]) => /\/ideas-\d{4}-\d{2}\.jsonl$/.test(p)).flatMap(([, b]) => dec.decode(b).split('\n').filter(Boolean).map(l => JSON.parse(l) as Record<string, unknown>)),
-    store, entered, turns, suggested, filled, asked, logs, settle,
+    store, entered, pictures, turns, suggested, filled, asked, logs, settle,
     cut: () => cut,
     async start() {
       await t.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
@@ -264,7 +274,7 @@ test('a ?? prompt is dropped (no turn starts) and the band says it is checking',
   expect(r).toEqual({ drop: DROP })
   expect(w.entered).toEqual([])
   expect(w.turns).toEqual([])
-  for (const surface of SURFACES) {
+  for (const surface of ['terminal'] as const) {
     const ui = await t.ui.mount({ ...BAND, surface })
     expect(screen(await ui.drawn()).join('\n')).toContain('yescoach · checking your prompt…')
     expect(await ui.keepsBeneath()).toBe(true)
@@ -272,7 +282,7 @@ test('a ?? prompt is dropped (no turn starts) and the band says it is checking',
   }
   // The side call: the model from userConfig, a 30 s limit, the draft without the trigger.
   expect(w.asked.length).toBe(1)
-  expect(w.asked[0]!.model).toBe('claude-sonnet-5-5')
+  expect(w.asked[0]!.model).toBe('sonnet')
   expect(w.asked[0]!.timeoutMs).toBe(30_000)
   expect(w.asked[0]!.prompt).toContain(`Draft:\n${DRAFT}`)
   expect(w.asked[0]!.prompt).not.toContain('??')
@@ -309,7 +319,7 @@ test('once the model answers: Good, Add, Better, the outcome lines and four butt
   const w = world(t, on, { history: history(10, 2) })
   await w.start()
   await w.submit(`${DRAFT}??`)
-  for (const surface of SURFACES) {
+  for (const surface of ['terminal'] as const) {
     expect(await bandLines(t, surface)).toEqual([
       ...READY_HEAD,
       '    Your 10 similar prompts: 1 in 5 needed a fix-up · usually 9M tokens',
@@ -339,7 +349,7 @@ test('with 3 similar prompts: no numbers, the one dim line instead', async (t, o
   const w = world(t, on, { history: history(3, 0) })
   await w.start()
   await w.submit(`${DRAFT}??`)
-  for (const surface of SURFACES) {
+  for (const surface of ['terminal'] as const) {
     expect(await bandLines(t, surface)).toEqual([...READY_HEAD, '    Not enough of your past prompts yet to compare.', '', BUTTONS])
     const ui = await t.ui.mount({ ...BAND, surface })
     expect((await ui.find({ type: 'Text', text: 'Not enough of your past prompts yet to compare.' }))?.props?.dimColor).toBe(true)
@@ -391,7 +401,7 @@ for (const [why, answer] of [
     const w = world(t, on, { answer })
     await w.start()
     await w.submit(`${DRAFT}??`)
-    for (const surface of SURFACES) {
+    for (const surface of ['terminal'] as const) {
       expect(await bandLines(t, surface)).toEqual([...FAILED_LINES, ' [ Use mine ]   [ Edit ]   [ Close ]'])
     }
     await press(t, 'review-edit')
@@ -477,7 +487,10 @@ test('👎 keeps a miss with excerpts of 160 characters at most, and closes', as
   expect(Array.from(misses[0]!.better).length).toBeLessThanOrEqual(160)
   expect(misses[0]!.draft.startsWith('make the community screen cards')).toBe(true)
   expect(w.entered).toEqual([])
-  expect(await bandLines(t, 'terminal')).toEqual([])
+  // The review goes; the coach asks what was wrong.
+  const after = await bandLines(t, 'terminal')
+  expect(after[0]).toBe('What was wrong with it?')
+  expect(after.join('\n')).not.toContain('check before you send')
 })
 
 test('👎 keeps at most 200 misses, the newest', async (t, on) => {
@@ -510,7 +523,7 @@ test('Edit: where neither takes, the band stays with a line to copy it from abov
   await press(t, 'review-edit')
   await w.settle()
   expect(w.entered).toEqual([])
-  for (const surface of SURFACES) {
+  for (const surface of ['terminal'] as const) {
     const lines = await bandLines(t, surface)
     expect(lines.slice(-3)).toEqual(['', "    Couldn't put it in the box — copy it from above.", BUTTONS])
     expect(lines.slice(0, READY_HEAD.length)).toEqual(READY_HEAD)
@@ -555,7 +568,7 @@ test('a draft with an @file mention goes back by the box: Edit better and Edit m
   await w.start()
   const draft = `${DRAFT} in @src/CommunityCard.tsx`
   await w.submit(`${draft}??`)
-  for (const surface of SURFACES) expect((await bandLines(t, surface)).at(-1)).toBe(EDIT_BUTTONS)
+  expect((await bandLines(t, 'terminal')).at(-1)).toBe(EDIT_BUTTONS)
   await press(t, 'review-edit-mine')
   await w.settle()
   expect(w.filled).toEqual([draft])
@@ -563,17 +576,6 @@ test('a draft with an @file mention goes back by the box: Edit better and Edit m
   // An email is no mention.
   await w.submit('mail the cards to a@b.co ??')
   expect((await bandLines(t, 'terminal')).at(-1)).toBe(BUTTONS)
-})
-
-test('a draft with an attachment goes back by the box too; a failed one offers Edit mine alone', async (t, on) => {
-  const w = world(t, on)
-  await w.start()
-  await w.submit(`${DRAFT}??`, [{ type: 'image' }])
-  expect((await bandLines(t, 'desktop')).at(-1)).toBe(EDIT_BUTTONS)
-  await press(t, 'review-edit-better')
-  await w.settle()
-  expect(w.filled).toEqual([ANSWER.better])
-  expect(w.entered).toEqual([])
 })
 
 test('a failed review of a draft with a mention: Edit mine alone', async (t, on) => {
@@ -622,7 +624,7 @@ test('the score of a prompt sent with Use better shows on its row in fullscreen 
   await t.turn.complete({ answer: 'done', durationMs: 4_000, isAborted: false, turnId: 'turn-1', reason: 'answer' })
   await w.settle()
   const FULL = { columns: 100, rows: 40, isFullscreen: true }
-  for (const surface of SURFACES) {
+  for (const surface of ['terminal'] as const) {
     const row = await t.ui.mount({ plugin: 'yescoach', component: 'UserMessage', requestId: 'row-1', surface, viewport: FULL, props: { text: ANSWER.better, origin: { kind: 'plugin', name: 'yescoach', asUser: true }, isExpanded: false } })
     expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toMatch(/^≈\d+k tokens \(\d+k before cache\)$/)
     await row.unmount()
@@ -643,7 +645,7 @@ for (const how of ['reject', 'drop'] as const) {
     await press(t, 'review-better')
     await w.settle()
     expect(w.entered).toEqual([])
-    for (const surface of SURFACES) {
+    for (const surface of ['terminal'] as const) {
       const lines = await bandLines(t, surface)
       expect(lines.slice(0, READY_HEAD.length)).toEqual(READY_HEAD)
       expect(lines.slice(-3)).toEqual(['', "    Couldn't send it — press again, or copy it from above.", BUTTONS])
@@ -719,7 +721,7 @@ test('a narrow band (40 cells): nothing overflows, long lines wrap inside their 
   const answer = {
     good: 'Clear question: you want to know what changed.',
     add: 'Say which update you mean, and how short the answer should be.',
-    better: 'What is the update on [the task or part you mean]?\nLook only at [that part] and answer in 5 lines or fewer.\nDone when I know what changed and what is left.',
+    better: 'What is the update on (the task or part you mean)?\nLook only at (that part) and answer in 5 lines or fewer.\nDone when I know what changed and what is left.',
   }
   const w = world(t, on, { history: history(10, 2), answer: () => answered(answer) })
   await w.start()
@@ -733,11 +735,11 @@ test('a narrow band (40 cells): nothing overflows, long lines wrap inside their 
     ' +  Say which update you mean, and how',
     '    short the answer should be.',
     '',
-    '    Better prompt',
-    '    ┃ What is the update on [the task or',
-    '    ┃ part you mean]?',
-    '    ┃ Look only at [that part] and',
-    '    ┃ answer in 5 lines or fewer.',
+    // This rewrite is not about the draft: the person's words stay.
+    '    Better prompt · your words, with',
+    '    this added under them',
+    '    ┃ Look only at (that part) and',
+    '    ┃ answer in a few lines.',
     '    ┃ Done when I know what changed and',
     '    ┃ what is left.',
     '',
@@ -1079,4 +1081,282 @@ test('final M2: a review cancelled while checking logs no idea, even when its an
   release(answered(ANSWER))
   await w.settle()
   expect(w.ideaLog()).toEqual([])
+})
+
+const LONG_DRAFT = `${'the price on the summary stays old when guests change. '.repeat(12)}\n\ndont touch the login screens`
+test('a long draft: Use better sends the full rewrite, line breaks kept', async (t, on) => {
+  const better = 'Fix the summary price:\n1. Update the price when guests change; now it stays old.\n\nDo not touch the login screens.\nDone when the price updates at once.'
+  const w = world(t, on, { answer: () => answered({ good: 'clear bug', add: 'when it is done', better, extra: '' }) })
+  await w.start()
+  await w.submit(`${LONG_DRAFT} ??`)
+  const text = (await bandLines(t, 'terminal')).join('\n')
+  expect(text).toContain('┃ 1. Update the price when guests change')
+  expect(text).toContain('┃ Do not touch the login screens.')
+  await press(t, 'review-better')
+  await w.settle()
+  expect(w.entered.map(e => e.text)).toEqual([better])
+})
+
+test('a long rewrite that lost a limit: their words stay, with the lines added under them', async (t, on) => {
+  const w = world(t, on, { answer: () => answered({ good: 'clear bug', add: 'when it is done', better: 'Update the summary price when guests change.', extra: 'Done when the price updates at once.' }) })
+  await w.start()
+  await w.submit(`${LONG_DRAFT} ??`)
+  const text = (await bandLines(t, 'terminal')).join('\n')
+  expect(text).toContain('your words, with this added under them')
+  expect(text).toContain('┃ Done when the price updates at once.')
+  await press(t, 'review-better')
+  await w.settle()
+  expect(w.entered.map(e => e.text)).toEqual([`${LONG_DRAFT}\n\nDone when the price updates at once.`])
+})
+
+// 2026-12-24: the author changed the prompt, checked again, and saw the older one.
+test('a checked prompt goes back without its ??; once it is changed, the old review loses its buttons and says so', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  w.box.text = `${DRAFT} ??`
+  await w.submit(`${DRAFT} ??`)
+  await w.pass(300)
+  expect(w.filled).toEqual([DRAFT])
+  expect((await bandLines(t, 'terminal')).join('\n')).toContain('Use better')
+  await w.edit(DRAFT, ' and the header')
+  const text = (await bandLines(t, 'terminal')).join('\n')
+  expect(text).toContain('You changed your prompt since')
+  expect(text).not.toContain('Use better')
+  expect(text).not.toContain('Use mine')
+  expect(text).toContain('[ Close ]')
+})
+
+// 2026-12-24: Claude Desktop hosts the session, so a typed prompt arrives as `sdk` there; ?? was ignored.
+test('?? works in Claude Desktop (origin sdk, the app attached), never for a script', async (t, on) => {
+  let surfaces: string[] = []
+  on('session.surfaces' as never, (() => ({ value: surfaces })) as never)
+  const w = world(t, on)
+  await w.start()
+  const send = async () => { const r = await t.prompt.submit({ text: `${DRAFT} ??`, wait: false, origin: { kind: 'sdk' } }); await w.settle(); return r }
+  await send()
+  expect(w.entered.length).toBe(1)
+  expect(w.asked).toEqual([])
+  surfaces = ['desktop']
+  expect(await send()).toEqual({ drop: DROP })
+  expect(w.asked.length).toBe(1)
+})
+
+test('/coach takes its word in any case: /coach Doctor opens the doctor', async (t, on) => {
+  on('session.surfaces' as never, (() => ({ value: ['desktop'] })) as never)
+  const w = world(t, on)
+  await w.start()
+  const r = await t.command.run({ command: 'coach', args: 'Doctor' } as never)
+  await w.settle()
+  expect((r as { text?: string }).text).toContain('yescoach doctor')
+  expect((await bandLines(t, 'desktop')).join('\n')).toContain('Type any word in the message box')
+})
+
+test('Claude Desktop empties the box at ??: the prompt is put back, without its ??; a terminal box the person emptied stays empty', async (t, on) => {
+  let surfaces = ['desktop']
+  on('session.surfaces' as never, (() => ({ value: surfaces })) as never)
+  const w = world(t, on)
+  await w.start()
+  w.box.text = ''
+  await w.submit(`${DRAFT} ??`)
+  await w.pass(300)
+  expect(w.filled).toEqual([DRAFT])
+  surfaces = ['terminal']
+  await w.submit(`${DRAFT} ??`)
+  await w.pass(300)
+  expect(w.filled).toEqual([DRAFT])
+})
+
+// 2026-12-24: a picture sent with ?? was lost. The prompt waits instead, and goes on with it.
+test('?? with a picture: the check sees it, and Send better sends the prompt on with the picture still attached', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  const sent = t.prompt.submit({ text: `${DRAFT} ??`, wait: false, origin: COMPOSER, attachments: [{ type: 'image', mediaType: 'image/png', filename: 'cards.png' }] })
+  for (let i = 0; i < 4; i++) await w.pass(250)
+  expect(w.entered).toEqual([])
+  expect(JSON.stringify(w.asked[0]!.prompt)).toContain('cards.png')
+  expect((await bandLines(t, 'terminal')).join('\n')).toContain('Send better')
+  await press(t, 'review-better')
+  for (let i = 0; i < 4; i++) await w.pass(250)
+  await sent
+  expect(w.entered.map(e => e.text)).toEqual([ANSWER.better])
+  expect(w.pictures).toEqual([1])
+})
+
+test('?? with a picture: Cancel sends nothing', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  const sent = t.prompt.submit({ text: `${DRAFT} ??`, wait: false, origin: COMPOSER, attachments: [{ type: 'image' }] })
+  for (let i = 0; i < 4; i++) await w.pass(250)
+  await press(t, 'review-close')
+  for (let i = 0; i < 4; i++) await w.pass(250)
+  expect(await sent).toEqual({ drop: 'yescoach: not sent, you cancelled the check.' })
+  expect(w.entered).toEqual([])
+})
+
+// 2026-12-24: the author sent it from the band and had to erase the old words by hand.
+for (const [button, label] of [['review-better', 'Use better'], ['review-mine', 'Use mine']] as const) {
+  test(`${label} empties the box of the draft it came from`, async (t, on) => {
+    const w = world(t, on)
+    await w.start()
+    w.box.text = DRAFT
+    await w.submit(`${DRAFT} ??`)
+    await press(t, button)
+    await w.settle()
+    expect(w.entered.length).toBe(1)
+    expect(w.filled.at(-1)).toBe('')
+  })
+}
+
+test('other words in the box are never cleared by Use better', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  w.box.text = 'my next ask'
+  await press(t, 'review-better')
+  await w.settle()
+  expect(w.filled).not.toContain('')
+})
+
+test('a size the model made up is not shown or sent', async (t, on) => {
+  const w = world(t, on, { answer: () => answered({ ...ANSWER, better: `${ANSWER.better} Answer in 3 points.` }) })
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  await press(t, 'review-better')
+  await w.settle()
+  expect(w.entered[0]!.text).toContain('Answer in a few points.')
+})
+
+// ---- 2026-12-24: the same check as a card in an app.
+const pressIn = async (t: Engine, key: string) => {
+  const ui = await t.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key })
+  await ui.unmount()
+}
+const cardText = async (t: Engine) => (await bandLines(t, 'desktop')).join('\n')
+
+test('desktop: the card says what is good and missing; Put in my box fills it and sends nothing; a line taken out stays out', async (t, on) => {
+  const better = `${DRAFT}.\nShow me before and after screenshots on a small phone.`
+  const w = world(t, on, { answer: () => answered({ ...ANSWER, better }) })
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  const text = await cardText(t)
+  for (const x of ['Your prompt, checked', '✓ Good', 'Next time', 'Put in my box', 'Send my original', 'Not helpful?']) expect(text).toContain(x)
+  await pressIn(t, 'review-off-1')
+  await w.settle()
+  expect(await cardText(t)).not.toContain('before and after')
+  expect(await cardText(t)).toContain('Put lines back')
+  await pressIn(t, 'review-better')
+  await w.settle()
+  expect(w.filled.at(-1)).toBe(`${DRAFT}.`)
+  expect(w.entered).toEqual([])
+  expect(await bandLines(t, 'desktop')).toEqual([])
+})
+
+test('desktop: a changed prompt offers Check again, which checks the new one', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  w.box.text = DRAFT
+  await w.submit(`${DRAFT} ??`)
+  await w.edit(DRAFT, ' and the header')
+  expect(await cardText(t)).toContain('this check is old')
+  expect(await cardText(t)).not.toContain('Put in my box')
+  await pressIn(t, 'review-again')
+  await w.settle()
+  expect(w.asked.length).toBe(2)
+  expect(w.asked[1]!.prompt).toContain('and the header')
+})
+
+test('desktop: a check that failed can be tried again, and the prompt can go as it is', async (t, on) => {
+  const w = world(t, on, { answer: () => 'reject' })
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  const text = await cardText(t)
+  expect(text).toContain('I could not check this one')
+  expect(text).toContain('Try again')
+  await pressIn(t, 'review-mine')
+  await w.settle()
+  expect(w.entered.map(e => e.text)).toEqual([DRAFT])
+})
+
+test('the full check turned off in the settings: ?? is sent as typed', async (t, on) => {
+  const w = world(t, on)
+  w.store.set('coachSettings', { review: false })
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  expect(w.asked).toEqual([])
+  expect(w.entered.map(e => e.text)).toEqual([`${DRAFT} ??`])
+})
+
+test('Not helpful?: Too many goes down one step and says so; Undo brings it back', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  await pressIn(t, 'review-miss')
+  await w.settle()
+  await pressIn(t, 'feedback-many')
+  await w.settle()
+  expect((w.store.get('coachSettings') as { often: string }).often).toBe('quiet')
+  expect(await cardText(t)).toContain('I will speak up less')
+  await pressIn(t, 'feedback-undo')
+  await w.settle()
+  expect((w.store.get('coachSettings') as { often: string }).often).toBe('normal')
+  expect(await bandLines(t, 'desktop')).toEqual([])
+})
+
+test('Not helpful?: Wrong for this prompt is kept, short and scrubbed', async (t, on) => {
+  const w = world(t, on)
+  await w.start()
+  await w.submit(`${DRAFT} ??`)
+  await pressIn(t, 'review-miss')
+  await w.settle()
+  await pressIn(t, 'feedback-wrong')
+  await w.settle()
+  const f = w.store.get('coachFeedback') as { wrong: { kind: string; draft: string }[] }
+  expect(f.wrong.map(x => [x.kind, x.draft])).toEqual([['review', DRAFT]])
+})
+
+// ---- 2026-12-24: a question, only when the check cannot tell what they want.
+const GOOGLE = 'Let people log in with Google.'
+const EMAIL = 'Let people log in with email and a password.'
+const UNSURE = {
+  good: 'clear goal', add: 'Say how people log in', better: `Add login.\n${GOOGLE}\nKeep the pages we have working.`, whoKnows: 'person', ifWrong: 'redo', gap: 'behaviour', question: 'How should people log in?',
+  readings: [{ label: 'Google', line: GOOGLE, touches: ['OAuth setup'], quote: '' }, { label: 'Email and password', line: EMAIL, touches: ['signup form', 'password reset'], quote: '' }],
+}
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: an unclear prompt gets one question, with the guess already in; an answer changes that line`, async (t, on) => {
+    const w = world(t, on, { answer: () => answered(UNSURE as never) })
+    await w.start()
+    await w.submit('add login ??')
+    const text = (await bandLines(t, surface)).join('\n')
+    for (const x of ['How should people log in?', 'Google (my guess)', 'Email and password', GOOGLE]) expect(text).toContain(x)
+    const ui = await t.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'ask-1' })
+    await ui.unmount()
+    await w.settle()
+    const after = (await bandLines(t, surface)).join('\n')
+    expect(after).toContain(EMAIL)
+    expect(after).not.toContain(GOOGLE)
+    const again = await t.ui.mount({ ...BAND, surface })
+    await again.press({ key: 'review-better' })
+    await again.unmount()
+    await w.settle()
+    const out = surface === 'terminal' ? w.entered.at(-1)!.text : w.filled.at(-1)
+    expect(out).toBe(`Add login.\n${EMAIL}\nKeep the pages we have working.`)
+    expect((w.store.get('askLog') as { asked: { answer: string }[] }).asked[0]!.answer).toBe('other')
+  })
+}
+
+test('no answer is fine: the guess goes; the next check asks nothing; turned off, never', async (t, on) => {
+  const w = world(t, on, { answer: () => answered(UNSURE as never) })
+  await w.start()
+  await w.submit('add login ??')
+  await press(t, 'review-better')
+  await w.settle()
+  expect(w.entered.at(-1)!.text).toContain(GOOGLE)
+  await w.submit('add login to the admin ??')
+  expect((await bandLines(t, 'terminal')).join('\n')).not.toContain('How should people log in?')
+  w.store.set('askLog', { checks: 50, asked: [] })
+  w.store.set('coachSettings', { questions: false })
+  await w.submit('add login to the shop ??')
+  expect((await bandLines(t, 'terminal')).join('\n')).not.toContain('How should people log in?')
 })

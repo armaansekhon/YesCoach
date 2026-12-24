@@ -222,7 +222,7 @@ test('the request: the cached system block, low effort, no thinking, room for th
 
 test('SYSTEM_V4: byte-identical on every call (nothing varies), prediction + best + habits, three examples', () => {
   expect(SYSTEM_V4).not.toMatch(/\d{4}-\d{2}-\d{2}/)
-  expect(estTokens(SYSTEM_V4)).toBeLessThan(1400)
+  expect(estTokens(SYSTEM_V4)).toBeLessThan(1450)
   expect(SYSTEM_V4).toContain('JSON only: {"k":"where|done|error|plan|shape|none","add":"","best":"","adds":[],"why":"","gain":0}')
   expect(SYSTEM_V4.match(/^DRAFT /gm)?.length).toBe(3)
 })

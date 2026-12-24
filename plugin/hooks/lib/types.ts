@@ -58,4 +58,5 @@ export type Score = { stars: 1 | 2 | 3 | 4 | 5; cheaperThanPct: number; n: numbe
 // (n of them, the share followed by a fix-up, their median tokens, and after
 // cache where each kept it), and the side model's review of the draft.
 export type ReviewOutcome = { n: number; fixupsPerPrompt: number; medianTokens: number; medianAfterCache?: number }
-export type Review = { good: string; add: string; better: string; yours?: ReviewOutcome; wentOk?: ReviewOutcome }
+// `kept`: a long draft's review, and how much of `better` is rewritten (lib/review LongReview).
+export type Review = { good: string; add: string; better: string; kept?: 'rewrite' | 'top' | 'extra' | 'none'; yours?: ReviewOutcome; wentOk?: ReviewOutcome }

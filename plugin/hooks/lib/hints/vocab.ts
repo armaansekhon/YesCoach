@@ -181,6 +181,8 @@ export function historyFacts(turns: readonly Turn[], cwd: string, now: number): 
     for (const file of t.files) {
       if (!file.startsWith(root)) continue
       const path = file.slice(root.length)
+      // A tool's own folder (.superpowers/…): never what "the login box" means.
+      if (/(^|\/)\./.test(path)) continue
       const cur = by.get(path)
       if (cur) {
         cur.edits++

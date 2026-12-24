@@ -75,6 +75,10 @@ export type MessageScore = {
 // their median after cache where each past turn kept it.
 export type ReviewOutcome = { n: number; fixupsPerPrompt: number; medianTokens: number; medianAfterCache?: number }
 
+// A question the check asks when only the person can tell (lib/asking): the first
+// option is the guess already in the better prompt. `picked`, `own`: their answer.
+export type AskShown = { question: string; gap: 'target' | 'goal' | 'scope' | 'behaviour' | 'look'; options: { label: string; line: string }[]; picked?: number; own?: string }
+
 // Check before you send: a prompt that ended with the trigger was dropped (it
 // never reached Claude); the band shows the side model's review of `draft`
 // (the prompt without the trigger) while it runs, once it came, or that it
@@ -82,12 +86,18 @@ export type ReviewOutcome = { n: number; fixupsPerPrompt: number; medianTokens: 
 export type ReviewState = {
   phase: 'thinking' | 'ready' | 'failed'
   draft: string
-  review?: { good: string; add: string; better: string; yours?: ReviewOutcome; wentOk?: ReviewOutcome; idea?: ShownIdea; modelTip?: string }
+  review?: { good: string; add: string; better: string; kept?: 'rewrite' | 'top' | 'extra' | 'none'; yours?: ReviewOutcome; wentOk?: ReviewOutcome; idea?: ShownIdea; modelTip?: string; way?: WayShown; often?: true; ask?: AskShown }
   id: number
   // The draft has `@file` mentions or attachments: it goes back by the box.
   hasRefs?: true
+  // Pictures or files came with it: the prompt itself waits, and goes on with them.
+  held?: true
+  // The box no longer holds this draft: the advice stays, its buttons go.
+  stale?: true
   // Edit could put the text neither in the box nor as its suggestion.
   notPlaced?: true
+  // Added lines the person took out, by their place.
+  off?: number[]
   // Use better or Use mine could not send it: the review is back.
   notSent?: true
 }
@@ -95,7 +105,59 @@ export type ReviewState = {
 // `/coach hints`: the band with the last hints shown, each with a 👎; null
 // while closed. Lines only (our values filled in), never a draft.
 // Live hint above the box (works on every surface): its line, and whether it can be added or has a full rewrite.
-export type LiveHint = { line: string; add: boolean; best: boolean } | null
+// `base`: the draft it was made for (yescoach-keys reads it). `painted`: the box shows it too. `ending`: what Add puts in.
+// `text`: the suggested prompt itself; `adds`: the pieces put under it, each on or off; `way`: a better way for this draft.
+export type LiveHint = { line: string; add: boolean; best: boolean; base: string; painted: boolean; ending?: string; text?: string; adds?: { piece: string; text: string; on: boolean }[]; way?: WayShown } | null
+// A better way to do the task (lib/ways): the skill or feature, and why it fits.
+export type WayShown = { id: string; title: string; what: string; button: string; why: string; act: { kind: 'command'; text: string } | { kind: 'add'; text: string } | { kind: 'chat'; what: 'clear' | 'compact' } | { kind: 'tell'; app: string; terminal: string } }
+// "Not helpful?": what it was about, then what changed. `id`: it can be known already.
+export type FeedbackAbout = { kind: string; draft: string; said: string; id?: string; name?: string; idea?: string; move?: string }
+export type FeedbackOpen = { phase: 'ask'; about: FeedbackAbout } | { phase: 'saved'; line: string } | null
+// How the coach is drawn beside the box (yescoach-keys), and his passing face.
+export type Look = { coach: boolean; moves: boolean; quiet: boolean } | null
+// `think`: the AI reads the draft now; `good`: it had nothing to add.
+export type MoodNow = 'read' | 'happy' | 'wink' | 'think' | 'good' | null
+// The quiet line that a lesson is ready.
+export type LessonOffer = { line: string } | null
+// My week, worked out by lib/week from the person's own days (numbers, and one
+// short scrubbed prompt for each reason, in memory only).
+export type WeekView = {
+  days: { name: string; redos: number; tokens: number; oldRedos: number; oldTokens: number; note: string }[]
+  redos: number
+  oldRedos: number | null
+  tokens: number
+  oldTokens: number | null
+  reasons: { id: 'done' | 'where' | 'many' | 'other'; n: number; example: string }[]
+  habits: { name: string; dots: number; say: string }[]
+  used: number
+  skipped: number
+}
+// The coach's panel: its page and what is on it, worked out as it opens.
+export type PanelPage = 'now' | 'learn' | 'week' | 'settings' | 'know' | 'guide'
+export type PanelState = {
+  page: PanelPage
+  loading?: true
+  // The chats were never read: nothing to show about the person yet.
+  fresh?: true
+  saved?: { total: number; days: number[] } | null
+  today?: { n: number; usual: number | null }
+  lesson?: { id: string; title: string; tryNow: string; example?: string }
+  skills?: { name: string; what: string }[]
+  week?: WeekView
+  // My week: what the chart shows, the picked day, the open reason.
+  show?: 'redos' | 'tokens'
+  at?: number
+  open?: string
+  often?: 'quiet' | 'normal' | 'more'
+  on?: Partial<Record<string, boolean>>
+  rows?: { id: string; text: string; from: string }[]
+}
+// `/coach doctor` while open: what was seen to work (null: not tried yet).
+export type DoctorOpen = { typing: boolean; change: boolean; fill: boolean | null; read: boolean | null; panel: string | null; coach: boolean | null; gutter: number | null; asked: string | null; surfaces: string[]; version: string } | null
+// The spinner's tip, shown by yescoach-keys; null for none.
+export type SpinnerTip = { id: string; label: string; text: string } | null
+// A key the yescoach-keys plugin took on a hint (keys/types Press).
+export type KeyPress = { key: 'right' | 'tab' | 'escape' | 'coach'; ctrl: boolean; n: number }
 export type HintsBand = { rows: { id: string; kind: string; ref?: string; line: string; ts: number }[] } | null
 
 // Plan 3: the guard band. A prompt held before it goes (its text kept to put
@@ -112,6 +174,7 @@ export type LessonOpen = { id: string; title: string; lines: string[]; link: str
 
 declare module 'claude-code' {
   interface PluginState {
+    'yescoach-keys': { press: KeyPress; ready: boolean }
     yescoach: {
       band: Band
       overlay: Overlay
@@ -136,9 +199,18 @@ declare module 'claude-code' {
       guard: GuardHeld
       // 4d: the /coach me lesson, until a button or the person's next message.
       livehint: LiveHint
+      tip: SpinnerTip
+      doctor: DoctorOpen
       lesson: LessonOpen
       // 5b: the /coach me card (today's pick), until a button or the next message.
       card: CardOpen
+      feedback: FeedbackOpen
+      look: Look
+      mood: MoodNow
+      offer: LessonOffer
+      panel: PanelState
+      // Better ways for the prompt at hand (at most two), for the panel.
+      ways: { draft: string; list: WayShown[] }
     }
   }
 }

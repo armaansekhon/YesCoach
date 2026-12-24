@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { MIN_N } from './lib/stats'
-import { buildRequest, clipWords, isReviewRequest, outcomeOf, outcomeText, parseReview, shortLines, similarPast, wrapWords } from './lib/review'
+import { buildRequest, clipWords, isReviewRequest, outcomeOf, outcomeText, parseReview, shortLines, similarPast, wrapWords, parseLong, safeExtra, safeBetter } from './lib/review'
 import { similarity } from './lib/turns'
 import type { Turn } from './lib/types'
 
@@ -133,7 +133,7 @@ test('buildRequest: draft + up to 3 examples, language rule, short excerpts', ()
   const examples = [ex[0]!, ex[2]!, ex[3]!, ex[4]!]
   const r = buildRequest(DRAFT, examples, ex)
   expect(typeof r.model).toBe('string')
-  expect(r.maxTokens).toBe(400)
+  expect(r.maxTokens).toBe(1536)
   const sys = r.system as string
   const user = r.prompt as string
   expect(sys.includes('same language as the draft')).toBe(true)
@@ -176,7 +176,7 @@ test('parseReview: missing / empty / long / non-string fields → null', () => {
   expect(parseReview('{"good":"x"}')).toBe(null)
   expect(parseReview('{"good":"","add":"b","better":"c"}')).toBe(null)
   expect(parseReview('{"good":"  ","add":"b","better":"c"}')).toBe(null)
-  expect(parseReview(JSON.stringify({ good: 'a', add: 'b', better: 'c'.repeat(401) }))).toBe(null)
+  expect(parseReview(JSON.stringify({ good: 'a', add: 'b', better: 'c'.repeat(1601) }))).toBe(null)
   expect(parseReview('{"good":1,"add":"b","better":"c"}')).toBe(null)
   expect(parseReview('not json')).toBe(null)
   expect(parseReview('[]')).toBe(null)
@@ -186,18 +186,19 @@ test('parseReview: missing / empty / long / non-string fields → null', () => {
 test('parseReview: Devanagari fields → Review', () => {
   const r = { good: 'लक्ष्य साफ़ है', add: 'कौन से फ़ोन', better: 'सिर्फ़ CommunityCard का layout ठीक करो। iOS और Android दोनों पर देखो।' }
   expect(parseReview('```json\n' + JSON.stringify(r) + '\n```')).toEqual(r)
-  // ≤ 400 counts characters, not bytes.
-  const long = { ...r, better: 'क'.repeat(400) }
+  // The limit counts characters, not bytes.
+  const long = { ...r, better: 'क'.repeat(1200) }
   expect(parseReview(JSON.stringify(long))).toEqual(long)
 })
 
 // The band's short fields: Good and Add one line each, Better three short lines.
 
-test('the side call is asked for Good and Add of 12 words at most, Better of 3 short lines', () => {
+test('the side call is asked for Good and Add of 12 words at most, Better of 7 short lines', () => {
   const sys = buildRequest(DRAFT, [], []).system as string
   expect(sys).toContain('"good": what the draft already does well, one line of at most 12 words')
-  expect(sys).toContain('"add": what is missing for this type of task, one line of at most 12 words')
-  expect(sys).toContain('At most 3 short lines')
+  expect(sys).toContain('as a habit for next time')
+  expect(sys).toContain('the 2 to 4 lines that turn it into a strong prompt')
+  expect(sys).toContain('At most 8 lines')
 })
 test('clipWords: at most 12 words, cut at a word with …; short text and spacing as they are', () => {
   expect(clipWords('Clear question: you want to know what changed.')).toBe('Clear question: you want to know what changed.')
@@ -210,16 +211,16 @@ test('clipWords: at most 12 words, cut at a word with …; short text and spacin
   // One very long run with no spaces is cut at 80 characters.
   expect(Array.from(clipWords('क'.repeat(120))).length).toBe(81)
 })
-test('parseReview keeps Good and Add to one short line and Better to 3 lines', () => {
+test('parseReview keeps Good and Add to one short line and Better to 7 lines', () => {
   const long = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'
   const r = parseReview(JSON.stringify({ good: long, add: 'which part', better: 'a\nb\n\nc\nd' }))!
   expect(r.good).toBe('one two three four five six seven eight nine ten eleven twelve…')
   expect(r.add).toBe('which part')
-  expect(r.better).toBe('a\nb\nc d')
+  expect(r.better).toBe('a\nb\nc\nd')
 })
-test('shortLines: blank lines go; a 4th line joins the 3rd so nothing is lost', () => {
+test('shortLines: blank lines go; a line past the limit joins the last so nothing is lost', () => {
   expect(shortLines('a\n\nb')).toBe('a\nb')
-  expect(shortLines('a\nb\nc\nd\ne')).toBe('a\nb\nc d e')
+  expect(shortLines('a\nb\nc\nd\ne', 3)).toBe('a\nb\nc d e')
 })
 test('wrapWords: at word boundaries in code points; a word wider than the room stands alone', () => {
   expect(wrapWords('What is the update on the task you mean?', 16)).toEqual(['What is the', 'update on the', 'task you mean?'])
@@ -254,4 +255,66 @@ test('Plan 2e: ?? knows the task type: a DSR is told what writing needs, never a
   const r = buildRequest('create a short brief DSR', [], [])
   expect(r.prompt).toContain('Task type: writing · usually needed, missing here: format, audience, source, tone')
   expect(buildRequest('the login crashes after otp', [], []).prompt).toContain('Task type: debug')
+})
+
+// 2026-12-24: a long draft is really rewritten, and never loses a detail.
+const LONG = `ok so the booking flow is bad, when the user picks a date and goes back the date is lost. also the price on the summary screen does not update when guests change. ${'it is very annoying for people. '.repeat(8)} dont change the payment api and check src/booking/Summary.tsx on android 14`
+const GOOD = 'Fix the booking flow:\n1. Keep the picked date when the user goes back.\n2. Update the price on the summary screen when guests change (src/booking/Summary.tsx).\n\nDo not change the payment API.\nDone when both work on Android 14.'
+const reply = (better: string, extra = 'Done when both work.') => JSON.stringify({ good: 'clear', add: 'steps', better, extra })
+test('a long draft asks for a full rewrite with room; a very long one is read at both ends', () => {
+  const r = buildRequest(LONG, [], [])
+  expect(r.system as string).toContain('keep every ask')
+  expect(r.maxTokens!).toBeGreaterThan(LONG.length)
+  const log = buildRequest(`why does this fail\n${'x'.repeat(50_000)}\nTHE END`, [], []).prompt as string
+  expect(log.length).toBeLessThan(9_000)
+  expect(log).toContain('why does this fail')
+  expect(log).toContain('THE END')
+})
+test('a long rewrite that keeps everything is used, its lines whole', () => {
+  expect(parseLong(reply(GOOD), LONG)).toMatchObject({ better: GOOD, kept: 'rewrite' })
+})
+test('a long rewrite that loses a limit, a file or a number gives way to their own words with the lines under them', () => {
+  for (const [bad, why] of [[GOOD.replace('Do not change the payment API.\n', ''), 'dont change'], [GOOD.replace(' (src/booking/Summary.tsx)', ''), 'summary.tsx'], [GOOD.replace(' 14', ''), '14']] as const) {
+    const r = parseLong(reply(bad), LONG)!
+    expect(r).toMatchObject({ kept: 'extra', better: `${LONG}\n\nDone when both work.` })
+    expect(r.why).toContain(why)
+  }
+  expect(parseLong(reply(`${GOOD}\nThen push it.`), LONG)!.why).toContain('push')
+  // A value taken out before the call never comes back masked.
+  expect(parseLong(reply(`${GOOD} Use [secret].`), LONG)!.kept).toBe('extra')
+  expect(parseLong(reply('', ''), LONG)).toMatchObject({ kept: 'none', better: '' })
+})
+test('a long rewrite may count its items, move a field, and say a limit again; doing what the draft forbids is refused', () => {
+  const draft = `${LONG} and dont push anything. the coupon field should come before the button`
+  const ok = `${GOOD.replace('Fix the booking flow:', 'Fix 2 state/price bugs in the booking flow, and move the coupon field before the button:')}\nDo not push anything.`
+  expect(parseLong(reply(ok), draft)).toMatchObject({ kept: 'rewrite', better: ok })
+  expect(parseLong(reply(`${ok}\nPush it when done.`), draft)!.kept).toBe('extra')
+  expect(parseLong(reply(`${ok}\nSee src/coupon.`), draft)!.kept).toBe('extra')
+  expect(safeExtra('Which phone is it?\nDone when it works.', draft)).toBe('Done when it works.')
+})
+test('a huge draft (a pasted log): a clear request on top, the whole message under it', () => {
+  const huge = `the build fails, find out why\n${'log line ok\n'.repeat(900)}`
+  expect(parseLong(reply('Find out why the build fails, from the log below.'), huge)).toMatchObject({ kept: 'top', better: `Find out why the build fails, from the log below.\n\n---\n\n${huge}` })
+  // A line with a number of its own goes; the rest stands.
+  expect(parseLong(reply('Find out why the build fails.\nAll 4321 modules are fine.'), huge)!.better).toBe(`Find out why the build fails.\n\n---\n\n${huge}`)
+})
+test('safeExtra: an unsafe line goes, the rest stands', () => {
+  expect(safeExtra('Done when the price updates at once.\nThen push it.\n/clear', 'fix the price')).toBe('Done when the price updates at once.')
+})
+
+test('safeBetter: one bad line goes, the rest stands; a rewrite that lost the ask gives way to the draft with the good lines', () => {
+  const d = 'fix the login badge that is not showing'
+  expect(safeBetter('Fix the login badge that is not showing.\nExpected: it shows on [screen].\nDone when it shows after login.', d)).toEqual({ text: 'Fix the login badge that is not showing.\nDone when it shows after login.' })
+  const limit = 'fix the login badge and dont touch the payment api'
+  expect(safeBetter('Fix the login badge.\nDone when it shows after login.', limit)).toEqual({ text: `${limit}\nDone when it shows after login.`, kept: 'extra' })
+  expect(safeBetter('Push it.', d)).toBe(null)
+})
+
+test('a long rewrite may put their own word in backticks or after a slash, and point at its own list; a new one is still refused', () => {
+  const draft = `${'the start and the tour feel the same and i cant read them, make each one do its own job please. '.repeat(5)}dont make any other command`
+  const ok = (better: string) => parseLong(JSON.stringify({ good: 'g', add: 'a', better, extra: '' }), draft)
+  const good = 'Goal: give the start and the tour their own jobs.\n1. `start` and /tour feel the same and I can\'t read them; make each do its own job please.\n2. Do not make any other command.\nFor 1, tell me first.'
+  expect(ok(good)?.kept).toBe('rewrite')
+  expect(ok(good.replace('/tour feel', '/deploy-all and the tour feel'))?.kept).not.toBe('rewrite')
+  expect(ok(good.replace('`start`', '`src/start.ts` and start'))?.kept).not.toBe('rewrite')
 })

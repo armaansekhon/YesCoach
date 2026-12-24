@@ -313,7 +313,7 @@ test('a turn with 8+ similar prompts scores your message; the meter shows beside
     const row = await t.ui.mount({ ...userRow('m1'), surface })
     const mark = await row.find({ type: 'Text', text: /tokens/ })
     // A why? button beside it on both: no hint.
-    expect(mark?.text).toBe(DONE)
+    expect(mark?.text).toBe(surface === 'desktop' ? '8k tokens, less than usual for you' : DONE)
     expect(await row.find({ type: 'Text', text: 'fix the login bug' })).toBeDefined()
     await row.unmount()
 
@@ -350,7 +350,7 @@ test('a subagent\'s steps count: its tokens add up, and its .tsx edit makes the 
   await w.turn({ id: 'm1', agentStep: true })
   const row = await t.ui.mount({ ...userRow('m1'), surface: 'desktop' })
   // 53k on the main loop + 15k in the subagent; similar to the ui history only.
-  expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toBe('●●●●○ ≈23k tokens (68k before cache) · cheaper than nearly all')
+  expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toBe('23k tokens, less than usual for you')
   await row.unmount()
 })
 
@@ -376,7 +376,7 @@ test('with 3 similar prompts your message shows tokens alone', async (t, on) => 
   await w.turn({ id: 'm1' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const row = await t.ui.mount({ ...userRow('m1'), surface })
-    expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toBe('≈8k tokens (53k before cache)')
+    expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toBe(surface === 'desktop' ? '8k tokens' : '≈8k tokens (53k before cache)')
     expect(await row.find({ type: 'Text', text: /●/ })).toBeUndefined()
     await row.unmount()
   }
@@ -662,7 +662,7 @@ test('fullscreen and desktop: your row, drawn before the score, shows it once it
   for (const row of rows) expect(await row.find({ type: 'Text', text: /tokens/ })).toBeUndefined()
   await w.end({ id: 'm1' })
   for (const [i, row] of rows.entries()) {
-    expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toBe(DONE)
+    expect((await row.find({ type: 'Text', text: /tokens/ }))?.text).toBe(i === 0 ? DONE : '8k tokens, less than usual for you')
     await row.unmount()
   }
   const dur = await t.ui.mount(closing(4_000, FULL))
@@ -702,7 +702,7 @@ test('the row\'s button reads why? on every surface', async (t, on) => {
   await w.turn({ id: 'm1' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const row = await t.ui.mount({ ...userRow('m1'), surface })
-    expect((await row.find({ type: 'Button', key: 'why-m1' }))?.props?.label).toBe('why?')
+    expect((await row.find({ type: 'Button', key: 'why-m1' }))?.props?.label).toBe(surface === 'desktop' ? 'Why?' : 'why?')
     await row.unmount()
   }
 })
@@ -805,8 +805,9 @@ const hooksOf = () => {
   register(rec, {})
   return hooks
 }
-test('no keyboard chord: the plugin hooks only →, Tab (take a hint) and Esc (drop it) at the prompt, beside the hint buttons; /coach why is the way to ask', () => {
-  expect(hooksOf().filter(h => h.event === 'ui.key').map(h => h.matcher)).toEqual([{ component: 'Prompt', key: 'right' }, { component: 'Prompt', key: 'tab' }, { component: 'Prompt', key: 'escape' }])
+test('no key hook here (an older Claude Code would refuse the plugin): keys come from yescoach-keys; no chord; /coach why is the way to ask', () => {
+  expect(hooksOf().filter(h => h.event === 'ui.key')).toEqual([])
+  expect(hooksOf().filter(h => h.event === 'state.set').map(h => h.matcher)).toEqual([{ plugin: 'yescoach-keys', key: 'press' }])
   expect(WHY_HINT).toBe(' · /coach why')
   expect(`${HELP} ${ABOUT}`).not.toMatch(/ctrl/)
   expect(HELP).toContain('/coach why')
@@ -842,7 +843,7 @@ test('/coach why with no scored prompt says so; after one it opens why, which Cl
   await w.turn({ id: 'm1' })
   const out = await t.command.run(COACH_WHY)
   expect(out.text).toBeUndefined()
-  const band = await t.ui.mount({ ...BAND, surface: 'desktop' })
+  const band = await t.ui.mount({ ...BAND, surface: 'terminal' })
   // No breakdown from the engine: the four figures alone, no guessed split.
   expect(await texts(band)).toEqual([
     'yescoach · why ≈8k tokens (53k before cache)?',
@@ -879,7 +880,9 @@ test('desktop and fullscreen: a why? button on your scored row opens that prompt
   await t.ui.press({ plugin: 'yescoach', key: 'why-m1' })
   await row.unmount()
   const band = await t.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await texts(band)).slice(0, 3)).toEqual(['yescoach · why ≈8k tokens (53k before cache)?', '─'.repeat(61), '"fix the login bug"'])
+  const why = (await texts(band)).join('\n')
+  for (const x of ['This message used 8k tokens. That is less than usual for you.', 'Re-reading this chat', 'Writing the answer', 'To use less: ']) expect(why).toContain(x)
+  expect(why).not.toContain('cache')
   await band.unmount()
   const full = await t.ui.mount({ ...userRow('m2'), surface: 'terminal', viewport: FULL })
   expect(await full.find({ type: 'Button', key: 'why-m2' })).toBeDefined()

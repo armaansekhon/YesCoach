@@ -1,15 +1,20 @@
-import type { EngineInterface, PromptSubmitInput, Register } from 'claude-code'
+import type { EngineInterface, Next, PromptSubmitInput, Register, UiKeyInput } from 'claude-code'
+import type { KeyPress } from '../types'
 import { scheduleNudge } from './ui/nudge'
 import { prunePastes } from './ui/guards'
 import { clearSlot } from './ui/slot'
-import { closeGuard, coachGuards, configureGuards, drawGuard, guardBeforeSend, guardHistory, guardStepTokens, guardToolRun, guardTurnDone, guardTurnEnd, guardTurnStart, takeNextModel } from './ui/guards'
-import { answerTip, drawPlaceholder, noteTyped, primeMoment } from './ui/moment'
+import { closeGuard, coachGuards, drawGuard, guardBeforeSend, guardHistory, guardStepTokens, guardToolRun, guardTurnDone, guardTurnEnd, guardTurnStart, guardTries, takeNextModel, turnFailed } from './ui/guards'
+import { drawPlaceholder, noteTyped, offerTip, primeMoment } from './ui/moment'
 import { afterRead, coachToday, noteSent } from './ui/notebook'
 import { configureBrain } from './ui/brain'
 import { coachCheckup, configureCheckup } from './ui/checkup'
 import type { Submitted } from './ui/hints'
-import { closeHintsBand, coachHints, coachQuiet, configureHints, drawHintsBand, hintChange, drawLiveHint, hintEdit, hintKey, hintSubmit, hintTurnDone, primeHints } from './ui/hints'
+import { closeHintsBand, coachHints, coachQuiet, configureHints, drawHintsBand, hintChange, drawLiveHint, hintEdit, hintKey, hintSubmit, hintTurnDone, holdHints, liveOn, primeHints } from './ui/hints'
 import { ingest } from './lib/ingest'
+import { forgetApp, noteApp, typedBy } from './lib/typed'
+import { sayUpdate } from './ui/update'
+import { greet, readyToGreet } from './ui/greet'
+import { coachDoctor, doctorPrompt, doctorSaw, drawDoctor, drawDoctorCoach, drawDoctorPane } from './ui/doctor'
 import { addStep, startLive } from './lib/live'
 import { mentionsCoach } from './lib/words'
 import type { LiveTurn } from './lib/live'
@@ -19,7 +24,16 @@ import { coachWhy, drawTurnScore, drawUserScore, finishTurn, historyFor, linkPro
 import { closeWhy, drawWhy } from './ui/why'
 import { closeLesson, drawLesson } from './ui/lesson'
 import { closeCard, coachCard, drawCard } from './ui/coachcard'
-import { cancelReview, drawReview, DROPPED, failReview, hasRefs, startReview, takeSent } from './ui/review'
+import { closeFeedback, drawFeedback, importMisses } from './ui/feedback'
+import { showMood } from './ui/mood'
+import { closeOffer, drawOffer, offerFrom, offerLine, openFromCoach } from './ui/offer'
+import { clearWays } from './ui/way'
+import { notePlan } from './ui/plan'
+import { coachSettings, drawPanel, openPanel } from './ui/panel'
+import { configureSettings, isOn, showLook } from './ui/settings'
+import { inApp } from './lib/typed'
+import { CANCELLED, cancelReview, configureReview, drawReview, DROPPED, failReview, hasRefs, holdReview, noteBox, startReview, takeSent } from './ui/review'
+import type { Held } from './ui/review'
 import { takeEdited } from './lib/coach'
 import type { Draft } from './ui/review'
 import { DEFAULT_REVIEW_MODEL, isReviewRequest } from './lib/review'
@@ -43,7 +57,7 @@ export const register: Register = (on, options) => {
   const aiHints = options.aiHints !== false
   // `test` while the author tries it: no gap, nothing held back, higher call caps.
   const hintProfile = options.hintProfile === 'test' ? 'test' : 'normal'
-  const hintModel = typeof options.hintModel === 'string' && options.hintModel.trim() !== '' ? options.hintModel.trim() : 'haiku'
+  const hintModel = typeof options.hintModel === 'string' && options.hintModel.trim() !== '' ? options.hintModel.trim() : 'sonnet'
   const hintDailyCalls = typeof options.hintDailyCalls === 'number' && options.hintDailyCalls > 0 ? options.hintDailyCalls : 150
   // Check before you send: a prompt of the person's ending with this is reviewed, not sent.
   const reviewTrigger = typeof options.reviewTrigger === 'string' ? options.reviewTrigger : '??'
@@ -52,17 +66,17 @@ export const register: Register = (on, options) => {
   // 5a: the model that writes the /coach start story (with the person's yes).
   const storyModel = typeof options.storyModel === 'string' && options.storyModel.trim() !== '' ? options.storyModel.trim() : 'opus'
   const reviewModel = typeof options.reviewModel === 'string' && options.reviewModel.trim() !== '' ? options.reviewModel.trim() : DEFAULT_REVIEW_MODEL
-  configureHints({ liveHints, aiHints, hintModel, dailyCalls: hintDailyCalls, trigger: reviewTrigger, profile: hintProfile })
+  configureHints({ style: 'clear', liveHints, aiHints, hintModel, dailyCalls: hintDailyCalls, trigger: reviewTrigger, profile: hintProfile })
   // Plan 3: guards, on by default.
-  configureGuards(options.guards !== false)
+  configureSettings({ live: liveHints, warnings: options.guards !== false })
+  configureReview({ model: reviewModel, trigger: reviewTrigger })
   // 4b: playbook ideas are held back on the hints' schedule, except in the test profile.
   configureBrain({ holdBack: hintProfile !== 'test' })
   configureCheckup({ scope, liveHints, holdBack: hintProfile !== 'test', dailyCalls: hintDailyCalls })
   // The person's own typed prompt; and, when it ends with the trigger, what
   // the review is about.
-  const isTyped = (e: PromptSubmitInput): boolean => e.origin.kind === 'composer' && !e.isMeta && !e.command
-  const reviewOf = (e: PromptSubmitInput): Draft | null => {
-    const text = isTyped(e) ? isReviewRequest(e.text, reviewTrigger) : null
+  const reviewOf = (e: PromptSubmitInput, typed: boolean): Draft | null => {
+    const text = typed ? isReviewRequest(e.text, reviewTrigger) : null
     return text === null ? null : { text, hasRefs: hasRefs(text, e.attachments?.length ?? 0), trigger: reviewTrigger }
   }
   // Per session: the main loop's turn that the person's own Enter started,
@@ -74,25 +88,43 @@ export const register: Register = (on, options) => {
   let measuring: Promise<void> = Promise.resolve()
   const inOrder = (job: () => Promise<void>): Promise<void> => (measuring = measuring.then(job, job))
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'coach', description: 'yescoach: read your history and coach from it', argumentHint: 'start | me | today | week | month | why | checkup | hints | guards | quiet' })
+    forgetApp()
+    await $.command.register({ name: 'coach', description: 'yescoach: read your history and coach from it', argumentHint: 'settings | start | me | today | week | month | why | checkup | doctor | hints | guards | quiet' })
     await offerFirstRun($, e.isInteractive)
     await recordStatusLine($)
+    offerFrom(await $.clock.now())
+    void showLook($).catch(() => undefined)
+    void importMisses($).catch(err => $.ui.log(`yescoach feedback import: ${err}`, { to: 'debug' }))
+    void sayUpdate($).catch(err => $.ui.log(`yescoach update note failed: ${err}`, { to: 'debug' }))
     void prunePastes($).catch(err => $.ui.log(`yescoach paste cleanup: ${err}`, { to: 'debug' }))
     await scheduleNudge($, e.isInteractive, nudgeHour).catch(err => $.ui.log(`yescoach nudge failed: ${err}`, { to: 'debug' }))
     primeMoment($).catch(err => $.ui.log(`yescoach moment failed: ${err}`, { to: 'debug' }))
     primeHints($, e.cwd).catch(err => $.ui.log(`yescoach:hint vocabulary failed: ${err}`, { to: 'debug' }))
     // Runs beside the session's start, never holding it up; a failure stays quiet.
     // 4a: then the day cards, the daily page and the once-a-day recap.
-    ingestIfAllowed($, e.cwd, scope, retentionDays)
+    const ingested = ingestIfAllowed($, e.cwd, scope, retentionDays)
+    readyToGreet(e.isInteractive, ingested)
+    ingested
       .catch(err => $.ui.log(`yescoach ingest failed: ${err}`, { to: 'debug' }))
       .then(() => afterRead($, retentionDays, e.isInteractive))
       .catch(err => $.ui.log(`yescoach notebook failed: ${err}`, { to: 'debug' }))
     return next(e)
   })
+  const APPS = ['desktop', 'vscode']
+  on('session.attach', async ($, e, next) => {
+    const r = await next(e)
+    if (!APPS.includes(e.surface)) return r
+    noteApp()
+    await greet($, retentionDays, nudgeHour)
+    return r
+  })
   on('command.run', { command: 'coach' }, async ($, e, next) => {
-    const arg = e.args.trim()
+    // Any case: a Desktop keyboard may start a word with a capital ("/coach Doctor").
+    const arg = e.args.trim().toLowerCase()
     // 5a: any /coach command clears the slot above the box first.
     await clearSlot($)
+    if (arg === '' && (await inApp($)) && (await openPanel($, 'now', retentionDays))) return { text: 'Your coach is open.', isTextDisplayOnly: true }
+    if (arg === 'settings' || arg.startsWith('settings ')) return coachSettings($, arg.slice('settings'.length).trim(), retentionDays)
     if (arg === 'start') return coachStart($, { scope, retentionDays, storyModel })
     // 4a: the daily page; the 30-day report is /coach full.
     if (arg === 'today' || arg === 'report') return coachToday($, retentionDays, 'day')
@@ -105,6 +137,7 @@ export const register: Register = (on, options) => {
     // 4d: one lesson at your step, in the band.
     // 5b: today's pick as a coach card.
     if (arg === 'me') return coachCard($, retentionDays)
+    if (arg === 'doctor') return coachDoctor($)
     if (arg === 'checkup') return coachCheckup($, retentionDays)
     if (arg === 'hints' || arg.startsWith('hints ')) return coachHints($, arg.slice('hints'.length).trim())
     if (arg === 'quiet') return coachQuiet($)
@@ -136,17 +169,29 @@ export const register: Register = (on, options) => {
   // The live turn is set before next(e): next(e) resolves only once the prompt
   // entered and its turn started (PromptSubmitResult), so turn.start, which
   // takes the turn's id, has already run by then.
-  on('prompt.submit', async ($, e, next) => {
+  on('prompt.submit', async ($, raw, next) => {
+    let e = raw
+    let held: Held | undefined
     // The person's own prompt ending with the trigger: dropped before next(e),
     // so no turn starts and nothing is scored; the review takes the band. Any
     // other prompt of theirs cancels a review still running and closes it.
-    const typed = isTyped(e)
-    const draft = reviewOf(e)
+    const typed = !e.isMeta && !e.command && (await typedBy($, e.origin))
+    const draft = (await isOn($, 'review')) ? reviewOf(e, typed) : null
+    void doctorPrompt($, e.origin.kind).catch(() => undefined)
     if (draft !== null) {
       await closeWhy($)
       await closeBandLine($)
-      await startReview($, draft, reviewModel)
-      return { drop: DROPPED }
+      await holdHints($).catch(() => undefined)
+      // With pictures or files it waits here instead, and goes on with them.
+      if (e.attachments?.length) {
+        const go = await holdReview($, draft, reviewModel, e.attachments)
+        if (!go) return { drop: CANCELLED }
+        held = go
+        e = { ...raw, text: go.text }
+      } else {
+        await startReview($, draft, reviewModel)
+        return { drop: DROPPED }
+      }
     }
     // Plan 3: a guard may hold the person's typed prompt before it goes (a
     // band offers the choice; a failure sends it as typed).
@@ -161,7 +206,9 @@ export const register: Register = (on, options) => {
     if (typed) {
       await cancelReview($)
       noteTyped(await $.session.id())
-      submitted = await hintSubmit($, e.text).catch(err => { $.ui.log(`yescoach:hint submit failed: ${err}`, { to: 'debug' }); return undefined })
+      // Read again: an idea muted a moment ago is no tip.
+      void offerTip($).catch(() => undefined)
+      submitted = await hintSubmit($, draft?.text ?? e.text).catch(err => { $.ui.log(`yescoach:hint submit failed: ${err}`, { to: 'debug' }); return undefined })
     }
     // Also the person's: a prompt this plugin sent on their press (Use better,
     // Use mine), as the engine attests it.
@@ -169,7 +216,7 @@ export const register: Register = (on, options) => {
     const pressed = e.origin.kind === 'plugin' && next.origin.isByPerson === true && !e.isMeta && !e.command ? takeSent(e.text) : undefined
     const byPerson = pressed !== undefined
     // From the coach's better prompt: sent with Use better, or put in the box with Edit and sent.
-    const coach = pressed ?? (typed ? takeEdited(e.text, await $.clock.now()) : undefined) ?? undefined
+    const coach = held?.coach ?? pressed ?? (typed ? takeEdited(e.text, await $.clock.now()) : undefined) ?? undefined
     const maybeMine = e.turnId === undefined && (typed || byPerson)
     const bound = maybeMine ? await rowBound($) : undefined
     const sid = e.turnId === undefined ? await $.session.id() : undefined
@@ -204,23 +251,27 @@ export const register: Register = (on, options) => {
     await closeLesson($)
     await closeCard($)
     await closeHintsBand($)
+    await closeFeedback($)
+    await clearWays($)
     return r
   }).catch(async ($, e, next) => {
     // The hook failed. Past next(e), what it settled to stands. Before it, a
     // prompt that asked for a review is still held back (the band offers it
     // back); every other prompt goes on as typed.
     if (next.called) return next(e)
-    const draft = reviewOf(e)
+    const draft = reviewOf(e, !e.isMeta && !e.command && (await typedBy($, e.origin).catch(() => false)))
     if (draft === null) return next(e)
     $.ui.log(`yescoach review hook failed: ${next.error}`, { to: 'debug' })
+    // Its pictures would be lost: it goes on as typed, without the trigger.
+    if (e.attachments?.length) return next({ ...e, text: draft.text })
     await failReview($, draft).catch(() => undefined)
     return { drop: DROPPED }
   })
   // The prompt's row id, for the score under it. A plugin above may continue
   // past this hook, so the first step looks the row up too (linkPromptRow).
   on('session.append', async ($, e, next) => {
-    const isPrompt = e.door === 'prompt' && e.agentId === undefined && e.origin.kind === 'composer' && !e.message.isMeta
-    if (isPrompt && live.size > 0) {
+    const isPrompt = e.door === 'prompt' && e.agentId === undefined && !e.message.isMeta
+    if (isPrompt && live.size > 0 && (await typedBy($, e.origin))) {
       const l = live.get(await $.session.id())
       if (l && l.messageId === undefined) l.messageId = e.uuid
     }
@@ -281,12 +332,15 @@ export const register: Register = (on, options) => {
       const sid = await $.session.id()
       const l = live.get(sid)
       if (l && l.turnId === e.turnId) {
+        const failed = turnFailed()
         live.delete(sid)
         guardTurnDone(sid, l.promptText, l.tokens, await $.clock.now(), e.isAborted === true)
         // Awaited, so the score is kept before the closing line is first
         // drawn; the history was read while the turn ran.
         await finishTurn($, l, e.durationMs, e.isAborted).catch(err => $.ui.log(`yescoach score failed: ${err}`, { to: 'debug' }))
         await hintTurnDone($, l, e.isAborted).catch(err => $.ui.log(`yescoach:hint turn failed: ${err}`, { to: 'debug' }))
+        const tries = guardTries(sid)
+        void offerLine($, retentionDays, { tries, text: l.promptText, ok: !failed && !e.isAborted }).catch(err => $.ui.log(`yescoach offer failed: ${err}`, { to: 'debug' }))
       } else {
         $.ui.log(`yescoach:score turn.complete not scored: ${l ? (l.turnId === undefined ? 'its turn.start was not seen' : 'another turn') : 'no live turn'}`, { to: 'debug' })
       }
@@ -294,6 +348,7 @@ export const register: Register = (on, options) => {
     return r
   })
   on('session.measure', async ($, e, next) => {
+    void notePlan($, e.rateLimits).catch(() => undefined)
     await inOrder(() => recordContext($, e.context).catch(err => $.ui.log(`yescoach meter failed: ${err}`, { to: 'debug' })))
     return next(e)
   })
@@ -302,42 +357,67 @@ export const register: Register = (on, options) => {
   // call, restarts the pause, and keeps, shrinks or drops the ghost.
   on('prompt.edit', async ($, e, next) => {
     const r = await next(e)
-    if (!liveHints) return r
+    void noteBox($, r.text, reviewTrigger).catch(() => undefined)
+    void doctorSaw($, 'typing', r.text).catch(() => undefined)
+    noteApp()
+    await greet($, retentionDays, nudgeHour)
+    void closeOffer($).catch(() => undefined)
+    if (r.text.trim() !== '' && (await inApp($))) void showMood($, 'read').catch(() => undefined)
+    if (!liveOn()) return r
     const ours = await hintEdit($, e, r).catch(err => ($.ui.log(`yescoach:hint edit failed: ${err}`, { to: 'debug' }), []))
     return ours.length ? { ...r, decorations: [...(r.decorations ?? []), ...ours] } : r
   })
   // Never stale: a clear, a recall, an undo, a fill drops the ghost and aborts the call.
   on('prompt.change', async ($, e, next) => {
     const r = await next(e)
-    if (liveHints) await hintChange($, e).catch(err => $.ui.log(`yescoach:hint change failed: ${err}`, { to: 'debug' }))
+    void noteBox($, e.text, reviewTrigger).catch(() => undefined)
+    void doctorSaw($, 'change', e.text).catch(() => undefined)
+    if (liveOn()) await hintChange($, e).catch(err => $.ui.log(`yescoach:hint change failed: ${err}`, { to: 'debug' }))
     return r
   })
-  // Terminal keys, beside the buttons above the box. In memory only: 50 ms.
-  // NOTE: an engine without `ui.key` (older Claude Desktop builds) refuses the whole plugin over these.
-  // → (Ctrl+→ too) takes the ghost.
-  on('ui.key', { component: 'Prompt', key: 'right' }, ($, e, next) => (liveHints ? hintKey($, e, next) : next(e)))
-  // Tab takes the best version, or the hint's addition where there is none (else the key goes on).
-  on('ui.key', { component: 'Prompt', key: 'tab' }, ($, e, next) => (liveHints ? hintKey($, e, next) : next(e)))
-  on('ui.key', { component: 'Prompt', key: 'escape' }, ($, e, next) => {
-    // Esc also dismisses an open ?? review (and goes on as Esc does).
-    void cancelReview($).catch(() => undefined)
-    void closeGuard($).catch(() => undefined)
-    return liveHints ? hintKey($, e, next) : next(e)
+  // Terminal keys (Tab, →, Esc) come from the yescoach-keys plugin, installed
+  // with this one: an older Claude Code refuses a module that names `ui.key`.
+  // It writes each press it took here; hintKey acts on it.
+  on('state.set', { plugin: 'yescoach-keys', key: 'press' }, async ($, e, next) => {
+    const r = await next(e)
+    const p = e.value as KeyPress
+    // A click on the coach beside the box (yescoach-keys draws him).
+    if (p.key === 'coach') {
+      void openFromCoach($, retentionDays).catch(err => $.ui.log(`yescoach panel: ${err}`, { to: 'debug' }))
+      return r
+    }
+    if (p.key === 'escape') {
+      // Esc also dismisses an open ?? review and a guard.
+      void cancelReview($).catch(() => undefined)
+      void closeGuard($).catch(() => undefined)
+    }
+    if (liveOn()) void hintKey($, { key: p.key, ctrl: p.ctrl, shift: false, meta: false } as unknown as UiKeyInput, (async () => ({})) as unknown as Next<'ui.key', UiKeyInput>)
+    return r
   })
-  // The spinner's tip between turns: the idea this person's history backs most.
-  on('ui.tip', async ($, e, next) => (await answerTip($)) ?? next(e))
+  // The spinner's tip between turns is drawn by yescoach-keys too (`ui.tip` is
+  // as new as `ui.key`), from the value offerTip keeps.
   on('ui.render', { component: 'Placeholder' }, ($, e, next) => drawPlaceholder($, e, next))
   on('ui.render', { component: 'PromptHint' }, ($, e, next) => drawHint($, e, next))
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawBand($, e, next))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    if (e.surface !== 'terminal') noteApp()
+    return drawBand($, e, next)
+  })
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawWhy($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawLesson($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawCard($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawReview($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawHintsBand($, e, next))
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (liveHints ? drawLiveHint($, e, next) : next(e)))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (liveOn() ? drawLiveHint($, e, next) : next(e)))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawFeedback($, e, next))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawOffer($, e, next, retentionDays))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawGuard($, e, next))
-  // Plan 3: every tool run feeds the live alarms (they may show a band).
-  on('tool.run', ($, e, next) => guardToolRun($, String(e.tool), e, () => next(e)) as ReturnType<typeof next>)
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawDoctor($, e, next))
+  on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => drawDoctorCoach($, e, next))
+  on('ui.render', { component: 'Pane' }, ($, e, next) => drawDoctorPane($, e, next))
+  on('ui.render', { component: 'Pane' }, ($, e, next) => drawPanel($, e, next, retentionDays))
+  // Plan 3: every tool call feeds the live alarms (they may show a band). Not
+  // `tool.run`: an older Claude Code refuses the plugin over it.
+  on('tool.call', ($, e, next) => guardToolRun($, String(e.tool), e, () => next(e)) as ReturnType<typeof next>)
   on('ui.render', { component: 'CommandOutput', props: { command: 'coach' } }, ($, e, next) => drawStory($, e, next))
   on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => drawMeter($, e, next, companionFace))
   on('ui.render', { component: 'StatusLine' }, ($, e, next) => drawStatusMeter($, e, next, companionFace))

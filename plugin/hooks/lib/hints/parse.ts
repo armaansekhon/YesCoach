@@ -12,7 +12,7 @@ export type ModelAnswer = { k: ModelKind | 'none'; add: string; why: string; gai
 const KINDS = new Set<string>([...MODEL_KINDS, 'none'])
 
 // The first `{` to its matching `}` (strings and escapes respected).
-function objectIn(text: string): string | null {
+export function objectIn(text: string): string | null {
   const start = text.indexOf('{')
   if (start < 0) return null
   let depth = 0

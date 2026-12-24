@@ -95,6 +95,12 @@ export function goAheadLine(o: { typed: string; lang: Lang; fill: number | undef
   return null
 }
 
+// A draft too long for a live rewrite: one free line, once, to the ?? check.
+export function longLine(trigger: string, lang: Lang): string {
+  if (lang === 'hinglish') return `Lamba prompt: pura likh lo, phir end mein ${trigger} lagao, main bhejne se pehle ise behtar kar dunga`
+  return `Long prompt: finish writing, then end it with ${trigger} and I'll improve it before it is sent`
+}
+
 // A 2–3 word draft that is not a go-ahead ("kb check karna", "fix login"): one
 // free, local nudge to say what and where. A single word gets none.
 export function shortLine(typed: string, lang: Lang): string | null {

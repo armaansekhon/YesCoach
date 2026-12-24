@@ -1,3 +1,6 @@
+import { isApp } from './card'
+import { costLine } from '../lib/whyshort'
+import { isOn } from './settings'
 import { atom, read, update } from 'claude-code'
 import { ideaFor } from '../lib/ideas'
 import { modelTipForTurn } from '../lib/modeltip'
@@ -133,7 +136,7 @@ function rowDrawn(id: string): void {
 // one the person typed, or one sent on their press (Use better, Use mine),
 // which is this plugin's row.
 export async function drawUserScore($: EngineInterface, e: RenderInput<'UserMessage'>, next: Next<'ui.render', RenderInput<'UserMessage'>>) {
-  if (offFullscreen(e)) return next(e)
+  if (offFullscreen(e) || !(await isOn($, 'score'))) return next(e)
   rowDrawn(e.requestId)
   const mark = (await read($, scores)).find(m => m.messageId !== undefined && m.messageId === e.requestId)
   if (!mark) return next(e)
@@ -142,14 +145,14 @@ export async function drawUserScore($: EngineInterface, e: RenderInput<'UserMess
   // fullscreen layout, where clicks reach it); no hint beside a button.
   const view = mark.why
   const room = e.viewport ? e.viewport.columns - INDENT - (view ? BUTTON_CELLS : 0) : undefined
-  const line = <Text dimColor wrap="truncate-end">{fitScore(mark.score, mark.tokens, mark.afterCache, false, room)}</Text>
+  const line = <Text dimColor wrap="truncate-end">{isApp(e.surface) ? costLine(mark.score, mark.afterCache ?? mark.tokens) : fitScore(mark.score, mark.tokens, mark.afterCache, false, room)}</Text>
   return (
     <Box flexDirection="column">
       {await next(e)}
       {view ? (
         <Box flexDirection="row" gap="sm">
           {line}
-          <Button key={`why-${e.requestId}`} label="why?" plain dimColor onPress={() => openWhy($, view)} />
+          <Button key={`why-${e.requestId}`} label={isApp(e.surface) ? 'Why?' : 'why?'} plain dimColor onPress={() => openWhy($, view)} />
         </Box>
       ) : line}
     </Box>
@@ -162,7 +165,7 @@ export async function drawUserScore($: EngineInterface, e: RenderInput<'UserMess
 // message row was not found or never drawn, so the score shows once. The ctrl+o transcript
 // draws the line as the engine does.
 export async function drawTurnScore($: EngineInterface, e: RenderInput<'TurnDuration'>, next: Next<'ui.render', RenderInput<'TurnDuration'>>) {
-  if (e.props.isExpanded === true) return next(e)
+  if (e.props.isExpanded === true || !(await isOn($, 'score'))) return next(e)
   const taken = new Set([...claims].filter(([id]) => id !== e.requestId).map(([, at]) => at))
   const own = claims.get(e.requestId)
   const fits = (m: MessageScore) => Math.abs(m.durationMs - e.props.durationMs) <= DURATION_SLACK_MS && !(m.at !== undefined && taken.has(m.at))

@@ -4,7 +4,7 @@
 // raises them, checked by what is painted, filled, stored and called.
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface, ModelCompleteResult, PromptChangeInput, PromptEditInput, UiKeyInput } from 'claude-code'
-import { configureHints, hintChange, hintEdit, hintKey, hintSubmit, resetHints, sameDraft } from './ui/hints'
+import { takeHint, configureHints, drawLiveHint, hintChange, hintEdit, hintKey, hintSubmit, resetHints, sameDraft } from './ui/hints'
 
 const NOW = Date.parse('2026-12-18T10:00:00.000Z')
 const DRAFT = 'fix the verify badge not showing after rating'
@@ -19,12 +19,12 @@ const answer = (o: { add?: string; best?: string } = {}): ModelCompleteResult =>
 
 type Complete = (req: { prompt?: string }, o: { signal: AbortSignal }) => Promise<ModelCompleteResult>
 
-function world(o: { consent?: Record<string, unknown>; store?: Record<string, unknown>; planUsed?: number } = {}) {
+function world(o: { style?: 'clear' | 'complete'; chat?: { role: string; text: string }[]; consent?: Record<string, unknown>; store?: Record<string, unknown>; planUsed?: number } = {}) {
   resetHints()
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'test' })
+  configureHints({ style: o.style ?? 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'test' })
   let now = NOW
   const timers: { at: number; fn: () => void; off: boolean }[] = []
-  const store = new Map<string, unknown>(Object.entries({ hintConsent3: 'yes', ...o.consent, ...o.store }))
+  const store = new Map<string, unknown>(Object.entries({ hintConsent5: 'yes', ...o.consent, ...o.store }))
   const box = { text: '', cursor: 0 }
   const paints: string[] = []
   const fills: { text: string; mode?: string }[] = []
@@ -55,7 +55,7 @@ function world(o: { consent?: Record<string, unknown>; store?: Record<string, un
       cwd: async () => '/w',
       info: async () => ({ dataRules: [], isScreenReader: false, isWorkspaceRemote: false, state: { status: 'idle' } }),
       usage: async () => ({ context: { percent: 10, breakdown: { isPersistedOffBox: false } }, rateLimits: o.planUsed === undefined ? [] : [{ kind: 'five_hour', percentUsed: o.planUsed }] }),
-      messages: async () => [],
+      messages: async () => o.chat ?? [],
     },
     prompt: {
       read: async () => ({ ...box }),
@@ -93,7 +93,7 @@ function world(o: { consent?: Record<string, unknown>; store?: Record<string, un
       await flush()
     },
     // The pause: time passes and the timers due fire.
-    async pause(ms = 800) {
+    async pause(ms = 12_000) {
       now += ms
       for (const t of timers.filter(x => !x.off && x.at <= now)) {
         t.off = true
@@ -197,7 +197,7 @@ test('I6: a failed call\'s usage is spent; the day\'s tokens weigh cached reads 
   expect(w.store.get('hintDay')).toEqual({ day: '2026-12-18', calls: 1, tokens: 300 + 120 + 700 })
 })
 
-test('I6 (revised live run 2026-12-18; hint study): bursts of typing: quick cuts are free up to 10 a draft, then the cap holds (6 for a draft written on past its hints)', async () => {
+test('I6 (revised live run 2026-12-18; hint study): bursts of typing: 2 quick cuts a draft are free, then the cap of 3 holds', async () => {
   const w = world()
   w.model((_, o) => new Promise(res => o.signal.addEventListener('abort', () => res({ isAnswered: false, reason: 'aborted' } as unknown as ModelCompleteResult))))
   await w.type(DRAFT)
@@ -206,8 +206,8 @@ test('I6 (revised live run 2026-12-18; hint study): bursts of typing: quick cuts
     await w.type(` w${i}`)
   }
   await w.pause()
-  expect(w.prompts.length).toBe(16)
-  expect(w.logs.some(l => l.includes('6 calls started on this draft'))).toBe(true)
+  expect(w.prompts.length).toBe(5)
+  expect(w.logs.some(l => l.includes('3 calls started on this draft'))).toBe(true)
   expect(w.store.get('hintDay')).toMatchObject({ calls: 0 })
 })
 
@@ -232,18 +232,18 @@ test('I8: a send before the teaching state was read never writes over it', async
 })
 
 test('I1: a yes to the earlier, narrower question does not count: asked once more, with what is sent now', async () => {
-  const w = world({ consent: { hintConsent3: undefined, hintConsent2: 'yes' } })
-  w.store.delete('hintConsent3')
+  const w = world({ consent: { hintConsent5: undefined, hintConsent2: 'yes' } })
+  w.store.delete('hintConsent5')
   await w.type(DRAFT)
   await w.pause()
   // Live run 2026-12-18: the yes runs the draft already in the box (it used to wait for a keystroke).
   expect(w.prompts.length).toBe(1)
   expect(w.logs.some(l => l.includes('consent: yes, running the draft in the box'))).toBe(true)
   expect(w.asked.length).toBe(1)
-  expect(w.asked[0]).toContain("the first line of Claude's last answer")
-  expect(w.asked[0]).toContain('your last message in this chat')
-  expect(w.asked[0]).toContain('a short rewrite of your prompt')
-  expect(w.store.get('hintConsent3')).toBe('yes')
+  expect(w.asked[0]).toContain("most of Claude's last answer")
+  expect(w.asked[0]).toContain('your last few messages in this chat')
+  expect(w.asked[0]).toContain('It rewrites what you typed')
+  expect(w.store.get('hintConsent5')).toBe('yes')
   // Asked once a session.
   await w.send()
   await w.type(`${DRAFT} on the home screen`)
@@ -353,9 +353,9 @@ test('live run 2026-12-18 (3): typing after a hint shows draws it once — the e
 })
 
 test('live run 2026-12-18 (4): after a hint shows, clearing the box and typing a new draft may show the next one (normal profile)', async () => {
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
+  configureHints({ style: 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
   const w = world()
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
+  configureHints({ style: 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
   await w.type('fix it now please')
   await w.pause()
   const first = w.logs.filter(l => l.includes('shown:')).length
@@ -371,9 +371,9 @@ test('live run 2026-12-18 (4): after a hint shows, clearing the box and typing a
 })
 
 test('live run 2026-12-18 (5): writing on past a hint mid-sentence is not ignoring it — the longer draft gets its own hint', async () => {
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
+  configureHints({ style: 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
   const w = world({ planUsed: 100 })
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
+  configureHints({ style: 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
   await w.type('how much work is left')
   await w.pause()
   expect(w.logs.some(l => l.includes('shown: checklist'))).toBe(true)
@@ -387,9 +387,9 @@ test('live run 2026-12-18 (5): writing on past a hint mid-sentence is not ignori
 })
 
 test('live run 2026-12-18 (6): a question gets its suggested prompt — not the generic checklist — when the AI adds what it lacked', async () => {
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
+  configureHints({ style: 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
   const w = world()
-  configureHints({ liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
+  configureHints({ style: 'complete', liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' })
   w.model(async () => ({ isAnswered: true, usage: USAGE, text: JSON.stringify({ k: 'shape', add: ' — check the KB', best: 'What backend tasks are left to do? Check the KB and list each one with its status.', adds: ['source'], why: 'nothing made up', gain: 2 }) }) as ModelCompleteResult)
   await w.type('what are the backend tasks left to do ?')
   await w.pause()
@@ -433,4 +433,157 @@ test('4b: a hint kind the brain paused is not offered', async () => {
   w.key({})
   await Promise.resolve()
   expect(w.fills.some(f => f.text === ADD)).toBe(false)
+})
+
+// 2026-12-24: older Claude Code (some Claude Desktop builds) lacks these calls; the first missing one ended hints there in silence.
+test('without prompt.paint, session.info and vcs, a hint still shows in its row above the box, and nothing is sent to a model', async () => {
+  const w = world()
+  const $ = w.$ as unknown as { prompt: Record<string, unknown>; session: Record<string, unknown>; vcs?: unknown; state: Record<string, unknown> }
+  const rows: unknown[] = []
+  delete $.prompt.paint
+  delete $.session.info
+  delete $.vcs
+  $.state.set = async (_: unknown, v: unknown) => { rows.push(v); return { isSet: true, version: 1 } }
+  await w.type('fix it please now')
+  await w.pause()
+  expect(rows.some(r => typeof (r as { line?: string } | null)?.line === 'string')).toBe(true)
+  // Its data rules are unknown there: local hints only.
+  expect(w.prompts).toEqual([])
+})
+
+// 2026-12-24 (live run): the row threw "h is not a function" at every draw, so the buttons never showed anywhere.
+test('the hint row draws: text and buttons on desktop; not in a terminal whose box shows it and whose keys work; buttons alone where they do not', async () => {
+  const hint = { line: '\n✦ Suggested prompt\n  Fix the badge.\n\n  tab use it (still editable)', add: true, best: true, base: 'fix it', painted: true, ending: ' on iOS' }
+  const draw = async (surface: string, ready: boolean, h: unknown = hint) => {
+    const $ = {
+      state: { get: async (r: { plugin: string }) => ({ value: r.plugin === 'yescoach-keys' ? ready : h, version: 1 }) },
+      ui: { resolve: () => ({ Box: 'Box', Button: 'Button', Text: 'Text' }) },
+    } as unknown as EngineInterface
+    return JSON.stringify(await drawLiveHint($, { surface, props: { hasSurvey: false } } as never, (async () => 'beneath') as never))
+  }
+  const desktop = await draw('desktop', false)
+  for (const x of ['Fix the badge.', 'on iOS', 'Add', 'Not helpful?', 'Close', 'beneath']) expect(desktop).toContain(x)
+  expect(desktop).not.toContain('tab use it')
+  expect(await draw('terminal', true)).toBe('"beneath"')
+  const noKeys = await draw('terminal', false)
+  expect(noKeys).toContain('Use better')
+  expect(noKeys).not.toContain('Fix the badge.')
+  expect(await draw('terminal', true, { ...hint, painted: false })).toContain('Fix the badge.')
+})
+
+test('the better prompt just taken is not sent for a hint of its own', async () => {
+  const w = world()
+  await w.type(DRAFT)
+  await w.pause()
+  const calls = w.prompts.length
+  w.key({ key: 'tab' })
+  await w.change(w.fills.at(-1)!.text, OURS)
+  await w.pause()
+  expect(w.prompts.length).toBe(calls)
+})
+
+// ---- 2026-12-24, pick A: what is typed is cleared up; nothing is guessed or added.
+const CHAT = [{ role: 'user', text: 'the summary price is wrong' }, { role: 'assistant', text: 'I changed the summary price in PriceBox.tsx.' }]
+const ROUGH = 'chekc it agian and fix teh header spacing as well'
+const says = (best: string): ModelCompleteResult => ({ isAnswered: true, text: JSON.stringify({ best }), usage: { input_tokens: 1700, output_tokens: 80, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }) as unknown as ModelCompleteResult
+
+test('clear: a rough draft gets its clear version; Tab puts it in; the chat went along', async () => {
+  const w = world({ style: 'clear', chat: CHAT })
+  w.model(async () => says('Check the summary price again, and fix the header spacing as well.'))
+  await w.type(ROUGH)
+  await w.pause()
+  expect(w.prompts[0]).toContain('I changed the summary price')
+  expect(w.prompts[0]).toContain(`MESSAGE: ${ROUGH}`)
+  expect(w.paints.some(p => p.includes('✦ Suggested prompt') && p.includes('Check the summary price again'))).toBe(true)
+  w.key({ key: 'tab' })
+  expect(w.fills.at(-1)).toEqual({ text: 'Check the summary price again, and fix the header spacing as well.', mode: 'replace' })
+})
+
+test('clear: a rewrite that adds an action, a file or loses an ask is never shown', async () => {
+  for (const bad of ['Check it again, fix the header spacing and deploy it.', 'Check it again and fix the header spacing in src/Header.tsx.', 'Check it again.']) {
+    const w = world({ style: 'clear', chat: CHAT })
+    w.model(async () => says(bad))
+    await w.type(ROUGH)
+    await w.pause()
+    expect(w.paints.some(p => p.includes('✦ Suggested prompt'))).toBe(false)
+    expect(w.logs.some(l => l.includes('rewrite held back'))).toBe(true)
+  }
+})
+
+test('clear: a draft that is fine stays alone, and one with a paste or a picture is never sent for a rewrite', async () => {
+  const w = world({ style: 'clear', chat: CHAT })
+  w.model(async () => says(''))
+  await w.type('Fix the header spacing on the summary screen.')
+  await w.pause()
+  expect(w.prompts.length).toBe(1)
+  expect(w.paints.some(p => p.includes('✦'))).toBe(false)
+  const p = world({ style: 'clear', chat: CHAT })
+  p.model(async () => says('Fix this header spacing.'))
+  await p.type('[Image #1] fix thsi header spacing pls')
+  await p.pause()
+  expect(p.prompts.length).toBe(0)
+})
+
+test('clear: a yes to the older question is asked again, a no stays a no', async () => {
+  const yes = world({ style: 'clear', consent: { hintConsent5: undefined, hintConsent3: 'yes' } })
+  await yes.type(ROUGH)
+  await yes.pause()
+  expect(yes.asked.length).toBe(1)
+  const no = world({ style: 'clear', consent: { hintConsent5: undefined, hintConsent3: 'no' } })
+  await no.type(ROUGH)
+  await no.pause()
+  expect(no.asked.length).toBe(0)
+  expect(no.prompts.length).toBe(0)
+})
+
+test('clear: the missing pieces come under the rewrite; Tab takes them all; an empty or made-up one is left out', async () => {
+  const w = world({ style: 'clear', chat: CHAT })
+  w.model(async () => ({ ...says(''), text: JSON.stringify({ best: 'Check the summary price again, and fix the header spacing as well.', adds: [
+    { piece: 'done', text: 'Done when the header has the same space on every screen.' },
+    { piece: 'scope', text: 'Make sure it works properly.' },
+    { piece: 'platform', text: 'Check it in src/Header.tsx.' },
+  ] }) }) as never)
+  await w.type(ROUGH)
+  await w.pause()
+  w.key({ key: 'tab' })
+  expect(w.fills.at(-1)!.text).toBe('Check the summary price again, and fix the header spacing as well.\nDone when the header has the same space on every screen.')
+})
+
+test('clear: when the rewrite is held back, the good pieces go under their own words', async () => {
+  const w = world({ style: 'clear', chat: CHAT })
+  w.model(async () => ({ ...says(''), text: JSON.stringify({ best: 'Check it again.', adds: [{ piece: 'done', text: 'Done when the header has the same space on every screen.' }] }) }) as never)
+  await w.type(ROUGH)
+  await w.pause()
+  w.key({ key: 'tab' })
+  expect(w.fills.at(-1)!.text).toBe(`${ROUGH}\nDone when the header has the same space on every screen.`)
+})
+
+test('Use this on a card: the suggestion goes even where the app does not report our fill as a change', async () => {
+  const w = world({ style: 'clear', chat: CHAT })
+  w.model(async () => says('Check the summary price again, and fix the header spacing as well.'))
+  await w.type(ROUGH)
+  await w.pause()
+  await takeHint(w.$, 'best')
+  expect(w.fills.at(-1)!.text).toContain('Check the summary price again')
+  expect(w.logs.some(l => l.includes('accepted: best'))).toBe(true)
+  // And it gets no suggestion of its own.
+  const calls = w.prompts.length
+  await w.pause()
+  expect(w.prompts.length).toBe(calls)
+})
+
+test('clear: a prompt of 900 characters gets its live version too; one past 2,000 is pointed to ??', async () => {
+  const long = 'also the header spacing is wrong on the summary screen and the price is late to update when guests change so check it and fix it please. '
+  const w = world({ style: 'clear', chat: CHAT })
+  w.model(async () => says(`${'Fix the header spacing on the summary screen.\nCheck why the price is late to update when guests change, and fix it please.'}`))
+  // Typed, as a person does: one big edit counts as a paste.
+  for (let i = 0; i < 6 * 28; i++) await w.type(`${long.trim().split(' ')[i % 28]} `)
+  await w.pause()
+  expect(w.prompts.length).toBe(1)
+  expect(w.paints.some(p => p.includes('✦ Suggested prompt'))).toBe(true)
+  const huge = world({ style: 'clear', chat: CHAT })
+  for (let i = 0; i < 16 * 28; i++) await huge.type(`${long.trim().split(' ')[i % 28]} `)
+  await huge.pause()
+  expect(huge.prompts.length).toBe(0)
+  expect(huge.paints.some(p => p.includes('??'))).toBe(true)
 })

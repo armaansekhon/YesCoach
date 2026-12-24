@@ -86,21 +86,25 @@ export const BEST_ROWS = 6
 // added and why, then the keys, with a blank row between the parts. Rows are
 // plain text; ghost.ts styles each by its label.
 export const TITLE = '✦ Suggested prompt'
-export function bestBlock(o: { best: string; adds: readonly Habit[]; lesson: string | null; ghost: boolean; width: number }): string | null {
+export function bestBlock(o: { best: string; adds: readonly Habit[]; lesson: string | null; ghost: boolean; width: number; rows?: number; tip?: string }): string | null {
   const w = Math.max(36, Math.min(o.width - 8, 72))
   const rows: string[] = []
-  let cur = ''
-  for (const word of o.best.split(/\s+/).filter(Boolean)) {
-    if (cur && Array.from(`${cur} ${word}`).length > w) {
-      rows.push(cur)
-      cur = word
-    } else cur = cur ? `${cur} ${word}` : word
+  // Each line of it (one ask a line) starts a row of its own.
+  for (const part of o.best.split('\n')) {
+    let cur = ''
+    for (const word of part.split(/\s+/).filter(Boolean)) {
+      if (cur && Array.from(`${cur} ${word}`).length > w) {
+        rows.push(cur)
+        cur = word
+      } else cur = cur ? `${cur} ${word}` : word
+    }
+    if (cur) rows.push(cur)
   }
-  if (cur) rows.push(cur)
-  if (rows.length === 0 || rows.length > BEST_ROWS) return null
+  if (rows.length === 0 || rows.length > (o.rows ?? BEST_ROWS)) return null
   const out = ['', TITLE, ...rows.map(r => `  ${r}`)]
   if (o.adds.length) out.push(`  Added  ${o.adds.map(ADDED).join(' · ')}`)
   if (o.lesson) out.push(o.lesson.startsWith('lesson: ') ? `  Why    ${o.lesson.slice(8)}` : `  Tip    you take this often — ${o.lesson}`)
+  if (o.tip) out.push(`  Tip    ${o.tip}`)
   // Live run 2026-12-18: Tab, not Ctrl+→ (macOS takes it for desktops); ?? for the full check.
   out.push('', `  ${KEYS(o.ghost)}`)
   return out.join('\n')

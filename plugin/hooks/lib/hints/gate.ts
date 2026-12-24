@@ -158,7 +158,9 @@ export const REOPEN_WORDS = 3
 // Hint study 2026-12-18: a run-on draft is typed in 4–6 bursts; three calls
 // went on its first halves and the finished draft got the generic line. A
 // draft still being written past its hints may have up to 6.
-export const MAX_CALLS_WRITING_ON = 6
+// 2026-12-24: 6 calls ran in between while the author was still typing. The
+// pause now waits for the end of the draft (pauseFor), so 3 are enough.
+export const MAX_CALLS_WRITING_ON = 3
 export function changedEnough(last: LastCall | undefined, words: readonly string[], answered: number, minNew = NEW_WORDS): boolean {
   if (answered >= (minNew < NEW_WORDS ? MAX_CALLS_WRITING_ON : MAX_CALLS_PER_DRAFT)) return false
   if (!last) return true
@@ -185,7 +187,10 @@ export function changedEnough(last: LastCall | undefined, words: readonly string
 // end finished asks ("do that", "go on", "do that first", "go with a" — the
 // option A), so they are no sign of a stop mid-phrase; "like", "as", "my",
 // "very", "when" never end one.
-export const PAUSE_MS = 800
-export const LONG_PAUSE_MS = 2200
+// 2026-12-24: 0.8 s took every breath for the end of the draft. Now 2 s, and
+// each time typing goes on past a hint or a call, the next wait is longer.
+export const PAUSE_MS = 2000
+export const LONG_PAUSE_MS = 4000
+const MAX_WAITS = 3
 const DANGLING = /(?:^|\s)(and|but|or|so|to|the|an|of|for|with|in|at|from|about|which|we|i|need|needs|want|should|will|then|also|because|if|like|as|into|by|than|whether|when|while|my|our|your|very|slightly|just|ke|ki|ka|aur|phir)\s*$|[,:;(-]\s*$/i
-export const pauseFor = (text: string): number => (DANGLING.test(text) ? LONG_PAUSE_MS : PAUSE_MS)
+export const pauseFor = (text: string, interrupted = 0): number => (DANGLING.test(text) ? LONG_PAUSE_MS : PAUSE_MS) * Math.min(1 + interrupted, MAX_WAITS)

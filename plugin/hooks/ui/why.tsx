@@ -6,12 +6,17 @@ import { muteIdea } from '../lib/mutes'
 import { atom, read, update } from 'claude-code'
 import { claimSlot } from './slot'
 import type { EngineInterface, Next, RenderInput } from 'claude-code'
-import type { WhyOpen, WhyView } from '../../types'
+import type { MessageScore, WhyOpen, WhyView } from '../../types'
+import { bar } from '../lib/pics'
+import { size, whyShort } from '../lib/whyshort'
+import { card, isApp } from './card'
 import { whyRows } from '../lib/why'
 import type { WhyRow } from '../lib/why'
 import { noteFolded } from './folded'
 
 const why = atom({ plugin: 'yescoach', key: 'why' } as const, null as WhyOpen)
+
+const scores = atom({ plugin: 'yescoach', key: 'scores' } as const, [] as MessageScore[])
 
 export const NO_WHY = 'yescoach: no scored prompt yet in this chat.'
 
@@ -74,6 +79,31 @@ export async function drawWhy($: EngineInterface, e: RenderInput<'AbovePrompt'>,
           <Text dimColor>{NO_WHY}</Text>
           {close}
         </Box>
+      </Box>
+    )
+  }
+  if (isApp(e.surface)) {
+    const { view } = open
+    // Its score, for "normal for you".
+    const mark = (await read($, scores)).find(m => m.why?.prompt === view.prompt && m.why.breakdown.total === view.breakdown.total)
+    const w = whyShort(view.breakdown, mark?.score)
+    const el = $.ui.resolve(e)
+    const Svg = (el as { Svg?: unknown }).Svg as ((p: { source: string; alt: string; width: number }) => never) | undefined
+    return (
+      <Box flexDirection="column">
+        {await next(e)}
+        {card(el, e.surface, {
+          title: w.title,
+          body: [
+            Svg ? <Svg source={bar(w.parts, 640)} alt={w.parts.map(p => `${p.name}: ${size(p.n)}`).join('. ')} width={Math.min(640, Math.max(200, e.props.bodyColumns * 7))} /> : null,
+            <Box flexDirection="column" gap="xs">
+              {w.parts.map(p => <Box flexDirection="row" gap="sm"><Text color={p.color}>■</Text><Box flexGrow={1} flexShrink={1}><Text>{p.name}</Text></Box><Text tabular>{size(p.n)}</Text></Box>)}
+            </Box>,
+            <Text><Text weight="semibold">To use less: </Text>{w.tip}</Text>,
+            <Text dimColor size="footnote">Tokens are how Claude measures reading and writing.</Text>,
+          ],
+          buttons: [close],
+        })}
       </Box>
     )
   }

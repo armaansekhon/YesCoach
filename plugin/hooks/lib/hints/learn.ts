@@ -1,6 +1,7 @@
 // Live refine v3 §7 (v2 §6): learning and quieting. What became of each
 // suggestion (never the draft), how a kind goes quiet by itself, the
 // held-back group that keeps the numbers honest, and the weekly line. Pure.
+import { dayOf } from './caps'
 import { fmtTokens } from '../stats'
 import { oneIn } from '../words'
 import type { Muted } from './validate'
@@ -71,7 +72,8 @@ const rate = (rows: HintRow[]) => {
 // after 2 weeks, kinds no better than held back. Only rows since
 // `/coach hints on` (resetAt) count.
 export function mutedState(rows: readonly HintRow[], now: number, o: { resetAt: number; firstOnAt: number; thumbs: readonly { kind: string; ref?: string }[]; quietDays: number }): QuietState {
-  const live = rows.filter(r => r.ts > o.resetAt && r.kind in KIND_NAMES).sort((a, b) => a.ts - b.ts)
+  // The clear rewrite has its own, shorter quiet (clearQuiet).
+  const live = rows.filter(r => r.ts > o.resetAt && r.kind in KIND_NAMES && r.ref !== CLEAR_REF && r.ref !== WAY_REF).sort((a, b) => a.ts - b.ts)
   const kinds = new Set<string>()
   const quiet: QuietState['quiet'] = []
   for (const k of Object.keys(KIND_NAMES) as RowKind[]) {
@@ -108,6 +110,17 @@ export function mutedState(rows: readonly HintRow[], now: number, o: { resetAt: 
   }
   const pairs = new Set(o.thumbs.map(t => `${t.kind}|${t.ref ?? ''}`))
   return { kinds, pairs, wordFile, quiet }
+}
+
+// The rewrite of what is typed (clear.ts): five skipped in a row and it rests
+// for the day only. It is the one suggestion there is, so two weeks would read
+// as broken.
+export const CLEAR_REF = 'clear'
+// A better way shown alone (lib/ways): "I know this" and "wrong" quiet it, not skips.
+export const WAY_REF = 'way'
+export function clearQuiet(rows: readonly HintRow[], now: number, resetAt: number): boolean {
+  const tail = rows.filter(r => r.ref === CLEAR_REF && r.ts > resetAt && r.shown && r.outcome !== undefined && r.outcome !== 'cleared').sort((a, b) => a.ts - b.ts).slice(-QUIET_AFTER)
+  return tail.length === QUIET_AFTER && tail.every(r => r.outcome === 'ignored' || r.outcome === 'dismissed') && dayOf(tail[tail.length - 1]!.ts) === dayOf(now)
 }
 
 export function quietLines(q: QuietState): string[] {

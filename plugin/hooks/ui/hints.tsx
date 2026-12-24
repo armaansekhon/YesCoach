@@ -9,16 +9,28 @@
 // proves each step.
 import { chatContext } from '../lib/chatctx'
 import { checklistLine, missingFor, namesPlace, taskTypeOf } from '../lib/hints/tasks'
-import type { LiveHint } from '../../types'
+import type { LiveHint, MoodNow } from '../../types'
 import type { Piece } from '../lib/hints/tasks'
-import { askWhat, goAheadLine, shortLine } from '../lib/hints/concrete'
-import { habitsIn, learned, lessonFor, newTeach, noteAccepted, noteOwn } from '../lib/hints/teach'
+import { askWhat, goAheadLine, longLine, shortLine } from '../lib/hints/concrete'
+import { bestBlock, habitsIn, learned, lessonFor, newTeach, noteAccepted, noteOwn } from '../lib/hints/teach'
 import type { Habit, Teach } from '../lib/hints/teach'
 import { brainFlagsOf } from '../lib/mutes'
 import { atom, read, update } from 'claude-code'
 import { cleanText } from '../lib/clean'
+import { attempt } from '../lib/compat'
 import { claimSlot } from './slot'
-import type { CommandRunResult, EngineInterface, Next, PromptChangeInput, PromptDecoration, PromptEditInput, PromptEditResult, RenderInput, SessionMessage, Timer, UiKeyInput, UiKeyResult } from 'claude-code'
+import { isOwnFill } from './box'
+import { card, hasRoom, isApp, promptBlock } from './card'
+import { askFeedback, readFeedback } from './feedback'
+import { doneThinking, showMood } from './mood'
+import { inApp } from '../lib/typed'
+import { isOn, settings, showLook } from './settings'
+import { notePlan } from './plan'
+import { keepWay, useWay, waysFor } from './way'
+import { feedbackLines, wasWrong } from '../lib/feedback'
+import { PACE, type Often } from '../lib/settings'
+import { parseWay, wayLines, wayText, type Way, type WayShown } from '../lib/ways'
+import type { CommandRunResult, EngineInterface, ModelCompleteRequest, Next, PromptChangeInput, PromptDecoration, PromptEditInput, PromptEditResult, PromptPaintArgs, RenderInput, SessionMessage, Timer, UiKeyInput, UiKeyResult } from 'claude-code'
 import type { Band, HintsBand, Overlay, ReviewState, WhyOpen } from '../../types'
 import { hasFinishLine } from '../lib/ideas'
 import { similarPast } from '../lib/review'
@@ -34,11 +46,14 @@ import { acceptable, afterEdit, FINE, ghostDecorations, markDecorations, REFININ
 import type { Ghost, Offer } from '../lib/hints/ghost'
 import { detectLang } from '../lib/hints/lang'
 import type { Lang } from '../lib/hints/lang'
-import { heldBack, KIND_NAMES, keepRows, keptAtSend, mutedState, quietLines, weeklyHintLines } from '../lib/hints/learn'
+import { CLEAR_REF, clearQuiet, heldBack, WAY_REF, KIND_NAMES, keepRows, keptAtSend, mutedState, quietLines, weeklyHintLines } from '../lib/hints/learn'
 import type { HintRow, Outcome, QuietState, RowKind } from '../lib/hints/learn'
 import { errorCarry, fixupStreak, freshHint, localWhere, orderedSteps, pointerFill, retryLine } from '../lib/hints/local'
 import type { SentPrompt } from '../lib/hints/local'
-import { buildHintRequest, buildPack, estTokens, HINT_MAX_TOKENS, nextOf, pastQuote, pickStats, statCandidates, SYSTEM_V4 } from '../lib/hints/pack'
+import { scrub } from '../lib/scrub'
+import { buildClearRequest, CLEAR_CHARS, checkAdds, checkClear, clearChat, clearPrompt, missingLines, onlySpelling, parseClear, withAdds } from '../lib/hints/clear'
+import type { Added, ClearAnswer, ClearChat } from '../lib/hints/clear'
+import { buildHintRequest, buildPack, DRAFT_CHARS, estTokens, HINT_MAX_TOKENS, nextOf, pastQuote, pickStats, statCandidates, SYSTEM_V4 } from '../lib/hints/pack'
 import type { NextOf, Pack, StatCandidates } from '../lib/hints/pack'
 import { parseAnswer } from '../lib/hints/parse'
 import type { ModelAnswer } from '../lib/hints/parse'
@@ -55,7 +70,10 @@ import { historyFor } from './score'
 const hintsBand = atom({ plugin: 'yescoach', key: 'hints' } as const, null as HintsBand)
 // The live hint as a row above the box, with buttons: the same on the terminal, desktop and IDE (no key hook needed).
 const liveHint = atom({ plugin: 'yescoach', key: 'livehint' } as const, null as LiveHint)
+// Set by yescoach-keys as a session starts: Tab, → and Esc work here.
+const keysReady = atom({ plugin: 'yescoach-keys', key: 'ready' } as const, false)
 const reviewAtom = atom({ plugin: 'yescoach', key: 'review' } as const, null as ReviewState | null)
+const moodAtom = atom({ plugin: 'yescoach', key: 'mood' } as const, null as MoodNow)
 const whyAtom = atom({ plugin: 'yescoach', key: 'why' } as const, null as WhyOpen)
 const overlayAtom = atom({ plugin: 'yescoach', key: 'overlay' } as const, null as Overlay)
 const bandAtom = atom({ plugin: 'yescoach', key: 'band' } as const, { phase: 'idle' } as Band)
@@ -76,18 +94,51 @@ const BAND_ROWS = 5
 // (the ◇ refining… mark shows meanwhile).
 const TIMEOUT_MS = 8000
 const COLD_TIMEOUT_MS = 9000
+const LONG_TIMEOUT_MS = 15_000
+// The transcript rows read for a draft to clear up, and the rows its block may take.
+const CLEAR_MESSAGES = 40
+const CLEAR_ROWS = 10
+const LONG_ROWS = 24
 // The one answer to "may drafts be sent?". Its key changed when v4 started
 // sending more (Claude's last line) and rewriting the prompt: a yes given to
 // the earlier question does not count, so everyone is asked once more.
 // v5 (2026-12-18): your last message in this chat is sent too, so a yes to
 // the narrower v4 question is asked once more.
-const CONSENT_KEY = 'hintConsent3'
+// v6 (2026-12-24): your last few messages and most of Claude's last answer go
+// too, with their notes to the coach and the names of their skills: a yes to
+// less is asked once more, a no stays a no.
+const CONSENT_KEY = 'hintConsent5'
+const OLD_CONSENT_KEYS = ['hintConsent4', 'hintConsent3']
+async function consentOf($: EngineInterface): Promise<'yes' | 'no' | undefined> {
+  const now = await storeGet<'yes' | 'no'>($, CONSENT_KEY)
+  if (now !== undefined) return now
+  for (const k of OLD_CONSENT_KEYS) {
+    const was = await storeGet<string>($, k)
+    if (was !== undefined) return was === 'no' ? 'no' : undefined
+  }
+  return undefined
+}
 
-export type HintSettings = { liveHints: boolean; aiHints: boolean; hintModel: string; dailyCalls: number; trigger: string; profile: Profile }
-let cfg: HintSettings = { liveHints: true, aiHints: true, hintModel: 'haiku', dailyCalls: 150, trigger: '??', profile: 'normal' }
+// `style`: 'clear' (as shipped) rewrites what is typed; 'complete' is the guess of
+// the rest it replaced on 2026-12-24, kept until the new one has proved itself.
+export type HintSettings = { style: 'clear' | 'complete'; liveHints: boolean; aiHints: boolean; hintModel: string; dailyCalls: number; trigger: string; profile: Profile }
+let cfg: HintSettings = { style: 'clear', liveHints: true, aiHints: true, hintModel: 'sonnet', dailyCalls: 150, trigger: '??', profile: 'normal' }
 // 4c: whether typing hints are on for this person, and the ?? trigger (the walkthrough lists only what is on).
 export async function hintsOn($: EngineInterface): Promise<boolean> {
-  return cfg.liveHints && (await storeGet<boolean>($, 'hintsOff').catch(() => undefined)) !== true
+  return isOn($, 'live')
+}
+// How often the coach speaks up (the settings), read again at each pause.
+let often: Often = 'normal'
+const limits = () => {
+  const lim = limitsFor(cfg.profile, cfg.dailyCalls)
+  return cfg.profile === 'test' ? lim : { ...lim, sessionShown: PACE[often].shown }
+}
+// The live switch as it stands: the person's own, else the plugin's option.
+export const liveOn = (): boolean => cfg.liveHints
+export async function applyLive($: EngineInterface): Promise<void> {
+  cfg.liveHints = await isOn($, 'live')
+  often = (await settings($)).often
+  if (!cfg.liveHints) await clearStanding($)
 }
 export const reviewTrigger = (): string => cfg.trigger
 export function configureHints(s: HintSettings): void {
@@ -111,6 +162,10 @@ type Draft = {
   started: number
   // Calls cut by typing within a second (not counted in `started`).
   cuts: number
+  // Times typing went on past a hint or a running call: the next pause is longer.
+  interrupted: number
+  // The long-prompt line was shown on this draft.
+  longSaid?: boolean
   last?: LastCall
   ghost?: Standing
   // v4: the habits of a best version taken with Ctrl+→, until it is sent.
@@ -152,6 +207,10 @@ type Sess = {
   lastSentRows: string[]
   // §3.4: the last 20 answers, by the draft's words.
   cache: CacheEntry[]
+  // The last 20 drafts cleared up, with the chat they were read in.
+  cleared: { typed: string; answer: ClearAnswer; chat: ClearChat; way?: WayShown }[]
+  // Better ways shown in this chat: each once.
+  waysShown: Set<string>
   // §4.3: read once each turn ends: its failing line (E1), the files it
   // edited and the changed files (repo-relative).
   lastError?: string
@@ -205,11 +264,11 @@ export function resetHints(): void {
   teachLoaded = false
   brainHabits = []
 }
-const newDraft = (seq = 0, text = '', cursor = 0): Draft => ({ seq, text, cursor, spans: [], calls: 0, started: 0, cuts: 0, shown: false, rows: [], taken: [] })
+const newDraft = (seq = 0, text = '', cursor = 0): Draft => ({ seq, text, cursor, spans: [], calls: 0, started: 0, cuts: 0, interrupted: 0, shown: false, rows: [], taken: [] })
 function sess(sid: string): Sess {
   let s = sessions.get(sid)
   if (!s) {
-    s = { draft: newDraft(), caps: freshCaps(), shownOpen: 0, sentSinceShown: 99, gap: 0, prompts: [], recent: [], facts: [], history: [], next: new Map(), stats: { s3: {} }, asks: [], consentAsked: false, lastSentRows: [], cache: [], lastTurnFiles: [], changed: [] }
+    s = { draft: newDraft(), caps: freshCaps(), shownOpen: 0, sentSinceShown: 99, gap: 0, prompts: [], recent: [], facts: [], history: [], next: new Map(), stats: { s3: {} }, asks: [], consentAsked: false, lastSentRows: [], cache: [], cleared: [], waysShown: new Set(), lastTurnFiles: [], changed: [] }
     sessions.set(sid, s)
   }
   return s
@@ -217,6 +276,12 @@ function sess(sid: string): Sess {
 
 function dbg($: EngineInterface, msg: string): void {
   $.ui.log(`yescoach:hint ${msg}`, { to: 'debug' })
+}
+
+// The dim text in the box. Where it cannot be drawn (an older Claude Code, or a
+// surface with no such box) the hint still shows in its row above the box.
+async function paint($: EngineInterface, input: PromptPaintArgs): Promise<{ isPainted: boolean }> {
+  return { isPainted: (await attempt(() => $.prompt.paint(input)))?.isPainted === true }
 }
 
 // ---- The store: rows of what each suggestion became (never a draft).
@@ -238,6 +303,7 @@ async function storeGet<T>($: EngineInterface, key: string): Promise<T | undefin
 
 // ---- The project vocabulary: built once as the session starts, refreshed after each turn.
 export async function primeHints($: EngineInterface, cwd: string): Promise<void> {
+  await applyLive($)
   if (!cfg.liveHints) return
   await ensureTeach($)
   const s = sess(await $.session.id())
@@ -285,7 +351,7 @@ async function walkRepo($: EngineInterface, cwd: string): Promise<FileFact[]> {
 }
 
 async function changedFiles($: EngineInterface, cwd: string): Promise<FileFact[]> {
-  const st = await $.vcs.status({ path: cwd }).catch(() => undefined)
+  const st = await attempt(() => $.vcs.status({ path: cwd }))
   if (!st || st.changes === undefined) return []
   const root = `${cwd}/`
   return st.changes.filter(c => c.state !== 'deleted').map(c => ({ path: c.path.startsWith(root) ? c.path.slice(root.length) : c.path, edits: 0, changed: true }))
@@ -300,6 +366,7 @@ function stopWork($: EngineInterface, d: Draft, why: string): void {
   if (d.stop) {
     d.stop.abort()
     d.stop = undefined
+    if (why === 'typing') d.interrupted++
     dbg($, `call aborted: ${why} (draft ${d.seq})`)
   }
 }
@@ -308,7 +375,7 @@ function stopWork($: EngineInterface, d: Draft, why: string): void {
 function schedule($: EngineInterface, sid: string, d: Draft): void {
   if (d.shown || d.ghost || d.text.trim() === '') return
   const seq = d.seq
-  d.timer = $.clock.after(pauseFor(d.text), () => {
+  d.timer = $.clock.after(pauseFor(d.text, d.interrupted) * PACE[often].pause, () => {
     onPause($, sid, seq).catch(err => dbg($, `pause failed: ${err}`))
   })
 }
@@ -323,6 +390,7 @@ export const sameDraft = (a: string, b: string): boolean => a.trimEnd() === b.tr
 function reopen(d: Draft, base: string): void {
   d.shown = false
   d.reopened = true
+  d.interrupted++
   d.last = { words: wordsOf(base), result: 'dropped' }
 }
 
@@ -344,7 +412,7 @@ export async function hintEdit($: EngineInterface, e: PromptEditInput, r: Prompt
     if (d.text.trim() !== '') s.sentSinceShown++
     s.draft = newDraft(d.seq + 1)
     // Live run 2026-12-18: the painted hint came back on the next draft. Wipe it.
-    void $.prompt.paint({ text: r.text, decorations: [] }).catch(() => undefined)
+    void paint($, { text: r.text, decorations: [] }).catch(() => undefined)
     return []
   }
   d.spans = trackPaste(d.spans, e)
@@ -361,7 +429,7 @@ export async function hintEdit($: EngineInterface, e: PromptEditInput, r: Prompt
       await settle($, s, g, 'cleared', `typed on: the best version was for the draft before (${g.base.length}→${r.text.length} chars)`)
       reopen(d, g.base)
       // Live run 2026-12-18: the block stayed on screen after it was dropped.
-      void $.prompt.paint({ text: r.text, decorations: [] }).catch(() => undefined)
+      void paint($, { text: r.text, decorations: [] }).catch(() => undefined)
     } else if ('keep' in after) {
       if (g.best && !sameDraft(r.text, g.base)) {
         // The best version was written for the draft before: it goes, the prediction stays.
@@ -389,10 +457,10 @@ export async function hintEdit($: EngineInterface, e: PromptEditInput, r: Prompt
     }
   }
   // A hint dropped by this edit leaves nothing painted behind.
-  if (g && !d.ghost) void $.prompt.paint({ text: r.text, decorations: ours }).catch(() => undefined)
+  if (g && !d.ghost) void paint($, { text: r.text, decorations: ours }).catch(() => undefined)
   // Live run 2026-12-18: in the terminal an earlier paint outlives the edit,
   // so a kept hint drew twice (paint + this answer). The answer carries it.
-  else if (g && d.ghost && ours.length) void $.prompt.paint({ text: r.text, decorations: [] }).catch(() => undefined)
+  else if (g && d.ghost && ours.length) void paint($, { text: r.text, decorations: [] }).catch(() => undefined)
   schedule($, sid, d)
   return ours
 }
@@ -419,19 +487,32 @@ export async function hintChange($: EngineInterface, e: PromptChangeInput): Prom
     d.ghost = undefined
     d.accepting = undefined
     await settle($, s, g, 'accepted', `with ${how}`)
+    void showMood($, 'happy').catch(() => undefined)
     d.shown = false
     d.last = undefined
     d.seq++
     d.text = e.text
     d.cursor = e.cursor
     // A replace (the best version) is a new text: the old paste spans no longer index into it.
-    if (replaced) d.spans = []
+    if (replaced) {
+      d.spans = []
+      // Live run 2026-12-24: the better prompt just taken was sent for a hint of
+      // its own. It gets one only once more words are written.
+      d.last = { words: wordsOf(e.text), result: 'dropped' }
+      await paint($, { decorations: [] })
+      return
+    }
   } else {
     if (d.ghost) await settle($, s, d.ghost, 'cleared', `by prompt.change ${origin}`)
     else if (d.marked) dbg($, `cleared: the mark, by prompt.change ${origin}`)
     s.draft = newDraft(d.seq + 1, e.text, e.cursor)
   }
-  await $.prompt.paint({ decorations: [] }).catch(() => undefined)
+  await paint($, { decorations: [] }).catch(() => undefined)
+  // The checked prompt, its ?? taken off: no hint of its own until it changes.
+  if (e.origin.kind === 'plugin' && isOwnFill(e.text)) {
+    s.draft.last = { words: wordsOf(e.text), result: 'dropped' }
+    return
+  }
   // A recalled entry is a fresh draft: it may get its own suggestion after the pause.
   if (e.cursor === e.text.length) schedule($, sid, s.draft)
 }
@@ -447,7 +528,7 @@ export function hintKey($: EngineInterface, e: UiKeyInput, next: Next<'ui.key', 
     if (s && d?.ghost) {
       const g = d.ghost
       d.ghost = undefined
-      void settle($, s, g, 'dismissed', 'Esc').then(() => $.prompt.paint({ text: d.text, decorations: [] })).catch(() => undefined)
+      void settle($, s, g, 'dismissed', 'Esc').then(() => paint($, { text: d.text, decorations: [] })).catch(() => undefined)
     }
     return next(e)
   }
@@ -500,10 +581,21 @@ async function otherMessage($: EngineInterface): Promise<string | null> {
   return null
 }
 
+// A ?? check starts: the hint for the same draft stops and goes (one message at a time).
+export async function holdHints($: EngineInterface): Promise<void> {
+  const s = sessions.get(await $.session.id())
+  if (!s) return
+  stopWork($, s.draft, 'checking')
+  const g = s.draft.ghost
+  s.draft = newDraft(s.draft.seq + 1)
+  if (g) await settle($, s, g, 'cleared', 'the ?? check took over')
+  await paint($, { decorations: [] })
+}
+
 // A dim mark under the draft (the indicator, the test profile's ✓), or none.
 async function paintMark($: EngineInterface, d: Draft, mark: string | null): Promise<void> {
   if (mark === null && d.marked === undefined) return
-  const painted = await $.prompt.paint({ text: d.text, decorations: mark === null ? [] : markDecorations(d.text, mark) }).catch(() => ({ isPainted: false }))
+  const painted = await paint($, { text: d.text, decorations: mark === null ? [] : markDecorations(d.text, mark) }).catch(() => ({ isPainted: false }))
   d.marked = mark !== null && painted.isPainted ? mark : undefined
 }
 
@@ -517,11 +609,13 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
   const box = await $.prompt.read()
   if (box.text !== d.text) return dbg($, 'gate: skip (the box no longer reads the draft)')
   d.cursor = box.cursor
+  often = (await settings($)).often
   const now = await $.clock.now()
-  const info = await $.session.info().catch(() => undefined)
+  const info = await attempt(() => $.session.info())
   const usage = await $.session.usage().catch(() => undefined)
   const offBox = await $.session.usage({ breakdown: 'summary' }).then(u => u.context.breakdown?.isPersistedOffBox, () => undefined)
-  const consent = await storeGet<'yes' | 'no'>($, CONSENT_KEY)
+  const consent = await consentOf($)
+  const windows: CallWindows = [...(await notePlan($, usage?.rateLimits)).map(w => ({ kind: w.kind, percentUsed: w.used })), ...(usage?.rateLimits ?? []).filter(w => !w.resetsAt)]
   const mode = hintMode({
     liveHints: cfg.liveHints, aiHints: cfg.aiHints, screenReader: info?.isScreenReader, remote: info?.isWorkspaceRemote,
     dataRules: info?.dataRules, offBox, quietToday: (await storeGet<string>($, 'quietDay')) === dayOf(now),
@@ -555,7 +649,7 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
     return present($, s, seq, { kind: 'fresh', lane: 'local', ghost: '', line: text, ref: 'too-short' }, fShort)
   }
   if (skip) return dbg($, `gate: skip (${skip})`)
-  const lim = limitsFor(cfg.profile, cfg.dailyCalls)
+  const lim = limits()
   const rows = await loadRows($)
   const quiet0 = mutedState(rows, now, { resetAt: (await storeGet<number>($, 'hintResetAt')) ?? 0, firstOnAt: (await storeGet<number>($, 'hintFirstOnAt')) ?? now, thumbs: (await storeGet<{ kind: string; ref?: string }[]>($, 'hintMutes')) ?? [], quietDays: lim.quietDays })
   // 4b: kinds the brain paused (no difference for this person) stay quiet too.
@@ -568,6 +662,15 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
     ...(usage?.context.percent !== undefined ? { fill: usage.context.percent } : {}), hasPath, quiet, prefix: shownCount < COACH_PREFIX_HINTS ? 'coach: ' : '', room: Math.min(COLUMNS - 4, MAX_LINE), now,
   }
   dbg($, `gate: pass · ${wordsOf(tp.typed).length} words · ${f.intent} · ${f.lang}${f.busy ? ' · turn running' : ''}${hasPath ? ' · names a path' : ''} · mode ${mode.mode} · profile ${cfg.profile}`)
+
+  // 2026-12-24: past DRAFT_CHARS the model reads only part of the draft, so its
+  // rewrite could never be shown: no call. One free line, once, points to ??.
+  if (Array.from(tp.marked.replace(/\s+/g, ' ').trim()).length > (cfg.style === 'clear' && mode.mode === 'ai' ? CLEAR_CHARS : DRAFT_CHARS)) {
+    if (d.longSaid || cfg.trigger === '' || quiet.kinds.has('checklist')) return dbg($, 'local: long draft · no call')
+    d.longSaid = true
+    dbg($, 'local: long draft (0 tokens)')
+    return present($, s, seq, { kind: 'checklist', lane: 'local', ghost: '', line: longLine(cfg.trigger, f.lang), ref: 'long-prompt' }, f)
+  }
 
   // §3.3: the local lane (0 tokens), the first that applies.
   const asks = countAsks(tp.typed)
@@ -591,6 +694,8 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
   ]
   for (const [kind, make] of locals) {
     if (quiet.kinds.has(kind)) continue
+    // The clear rewrite puts several asks in order too, and fixes their words.
+    if (kind === 'steps' && cfg.style === 'clear' && mode.mode === 'ai') continue
     const offer = make()
     if (offer) {
       dbg($, `local: ${kind} (0 tokens)`)
@@ -606,6 +711,8 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
     return present($, s, seq, offer, f)
   }
   if (mode.mode === 'ask') return askOnFetch($, s, sid, seq)
+
+  if (cfg.style === 'clear') return clearUp($, s, seq, f, tp.marked, windows)
 
   // §3.4: the result cache, revalidated before showing.
   const hit = cacheFind(s.cache, tp.typed)
@@ -645,67 +752,176 @@ async function onPause($: EngineInterface, sid: string, seq: number): Promise<vo
     if (cfg.profile === 'test') await paintMark($, d, FINE)
     return dbg($, `pre-score: nothing open · no call (${candidates} where-candidates, ${quote ? 'a' : 'no'} past tail)`)
   }
+  const go = await mayCall($, s, seq, f, open, windows)
+  if (!go) return
+  const { words, caps, today } = go
+
+  const stat = (open.includes('done') ? stats.find(x => x.topic === 'finish') : undefined) ?? stats.find(x => x.topic === 'kind')
+  // The person's last ask in this chat, when the draft goes on with it (short, scrubbed).
+  const asked = chatContext(tp.typed, s.prompts.map(p => p.text), s.lastReply, { asks: 1, chars: 100, reply: 160 })?.asks[0]
+  const pack = buildPack({ marked: tp.marked, lang: f.lang, intent: f.intent, asks, ...(f.fill !== undefined ? { fill: f.fill } : {}), busy: f.busy, open, ranked, ...(quote ? { quote } : {}), ...(error ? { error } : {}), ...(stat ? { stat } : {}), ...(s.lastReply ? { reply: s.lastReply } : {}), ...(asked ? { asked } : {}), skip: skipped(), taskType, missing, now })
+  const req = buildHintRequest(pack, cfg.hintModel, warmed ? TIMEOUT_MS : COLD_TIMEOUT_MS)
+  dbg($, `call start: ${cfg.hintModel} · draft ${seq} · open ${pack.open.join(',')} · pack ≈${estTokens(pack.text)} tokens + system ≈${estTokens(SYSTEM_V4)} (cached) · F${pack.files.length} P${pack.quote ? 1 : 0} E${pack.error ? 1 : 0} S${pack.stat ? 1 : 0}`)
+  await callModel($, s, seq, req, f, async (text, meta) => {
+    const a = parseAnswer(text)
+    if (!a) {
+      d.last = { words, result: 'dropped' }
+      dbg($, 'reject parse: not the JSON asked for')
+      await editRows($, rs => [...rs, { id: `${activeSid ?? ''}:${seq}:${f.now}`, ts: f.now, sessionId: activeSid ?? '', kind: 'done', shown: false, dropped: 'parse', lang: f.lang, ...meta }])
+      return
+    }
+    s.cache = cachePut(s.cache, { key: cacheKey(f.typed), typed: f.typed, answer: a, pack })
+    await judge($, s, seq, a, pack, f, meta)
+  }, { caps, today })
+}
+
+type CallWindows = readonly { kind?: string; percentUsed: number }[]
+function refuse($: EngineInterface, msg: string): null {
+  dbg($, msg)
+  return null
+}
+
+// Whether the model may be asked about this draft now: the caps, the plan and
+// the yes. Null: no (a free line may have been shown instead).
+async function mayCall($: EngineInterface, s: Sess, seq: number, f: DraftFacts, open: readonly string[], windows: CallWindows): Promise<{ words: string[]; caps: CallCaps; today: string } | null> {
+  const d = s.draft
+  const label = open.join(',')
+  const lim = limits()
   // Hint audit 2026-12-18: every way of not calling the model still leaves
   // the free checklist line (0 tokens). The anti-nag gap now saves calls;
   // it never silences a new draft.
-  const blocked = showBlock({ shownOpen: s.shownOpen, sentSinceShown: s.sentSinceShown, gap: s.gap, draftShown: d.shown }, open.includes('error') ? 'error' : 'model', lim)
+  const blocked = showBlock({ shownOpen: s.shownOpen, sentSinceShown: s.sentSinceShown, gap: s.gap, draftShown: d.shown }, label.includes('error') ? 'error' : 'model', lim)
   if (blocked === 'gap') {
-    dbg($, `pre-score: open ${open.join(',')} · no call (show cap: gap, gap ${s.gap}, sent since ${s.sentSinceShown})`)
-    return checklistFallback($, s, seq, f, 'the gap after ignored hints')
+    dbg($, `pre-score: open ${label} · no call (show cap: gap, gap ${s.gap}, sent since ${s.sentSinceShown})`)
+    await checklistFallback($, s, seq, f, 'the gap after ignored hints')
+    return null
   }
-  if (blocked) return dbg($, `pre-score: open ${open.join(',')} · no call (show cap: ${blocked}, gap ${s.gap}, sent since ${s.sentSinceShown})`)
-  const words = wordsOf(tp.typed)
+  if (blocked) return refuse($, `pre-score: open ${label} · no call (show cap: ${blocked}, gap ${s.gap}, sent since ${s.sentSinceShown})`)
+  const words = wordsOf(f.typed)
   // Hint study 2026-12-18: a draft that already showed a hint and is still
   // being written stays quiet until it says more (the generic line came back
   // at every mid-sentence pause).
   const writing = d.rows.some(r => r.shown)
   // A held-back answer, like a hint written past, is asked again after 3 new words.
   if (!changedEnough(d.last, words, d.calls, d.reopened || d.last?.result === 'dropped' ? REOPEN_WORDS : undefined)) {
-    dbg($, `pre-score: open ${open.join(',')} · no call (not changed enough since the last call, ${d.calls} answered)`)
+    dbg($, `pre-score: open ${label} · no call (not changed enough since the last call, ${d.calls} answered)`)
     // The model said the draft is fine: stay quiet.
-    return d.last?.result === 'none' || writing ? undefined : checklistFallback($, s, seq, f, 'no new call')
+    if (d.last?.result !== 'none' && !writing) await checklistFallback($, s, seq, f, 'no new call')
+    return null
   }
   if (d.started >= (d.reopened ? MAX_CALLS_WRITING_ON : MAX_STARTS_PER_DRAFT)) {
-    dbg($, `pre-score: open ${open.join(',')} · no call (${d.started} calls started on this draft)`)
-    return writing ? undefined : checklistFallback($, s, seq, f, 'the calls on this draft')
+    dbg($, `pre-score: open ${label} · no call (${d.started} calls started on this draft)`)
+    if (!writing) await checklistFallback($, s, seq, f, 'the calls on this draft')
+    return null
   }
   const day = (await storeGet<{ day: string; calls: number; tokens: number }>($, 'hintDay')) ?? { day: '', calls: 0, tokens: 0 }
-  const today = dayOf(now)
+  const today = dayOf(f.now)
   const caps: CallCaps = { ...s.caps, day: day.day, dayCalls: day.calls, dayTokens: day.tokens }
-  const windows = usage?.rateLimits ?? []
-  const cap = callBlock(caps, now, today, windows, lim)
+  const cap = callBlock(caps, f.now, today, windows, lim)
   s.caps = { ...s.caps, planHeld: planHeldAfter(s.caps, windows) }
   if (cap) {
     // No AI call, but never silent: the free checklist line still shows, and
     // a plan near its limit says so (live run 2026-12-18).
-    dbg($, `pre-score: open ${open.join(',')} · no call (call cap: ${cap})`)
+    dbg($, `pre-score: open ${label} · no call (call cap: ${cap})`)
     const top = Math.round(Math.max(0, ...windows.map(w => w.percentUsed)))
-    return checklistFallback($, s, seq, f, `call cap ${cap}`, cap === 'plan-window' ? `AI hints paused: your Claude plan is ${top}% used` : undefined)
+    await checklistFallback($, s, seq, f, `call cap ${cap}`, cap === 'plan-window' ? `AI hints paused: your Claude plan is ${top}% used` : undefined)
+    return null
   }
   // No call ever before a yes, read again now.
-  if ((await storeGet<string>($, CONSENT_KEY)) !== 'yes') return dbg($, 'pre-score: no call (no yes to sending drafts)')
-  dbg($, `pre-score: open ${open.join(',')} · calling`)
+  if ((await consentOf($)) !== 'yes') return refuse($, 'pre-score: no call (no yes to sending drafts)')
+  dbg($, `pre-score: open ${label} · calling`)
+  return { words, caps, today }
+}
 
-  const stat = (open.includes('done') ? stats.find(x => x.topic === 'finish') : undefined) ?? stats.find(x => x.topic === 'kind')
-  // The person's last ask in this chat, when the draft goes on with it (short, scrubbed).
-  const asked = chatContext(tp.typed, s.prompts.map(p => p.text), s.lastReply, { asks: 1, chars: 100, reply: 160 })?.asks[0]
-  const pack = buildPack({ marked: tp.marked, lang: f.lang, intent: f.intent, asks, ...(f.fill !== undefined ? { fill: f.fill } : {}), busy: f.busy, open, ranked, ...(quote ? { quote } : {}), ...(error ? { error } : {}), ...(stat ? { stat } : {}), ...(s.lastReply ? { reply: s.lastReply } : {}), ...(asked ? { asked } : {}), skip: skipped(), taskType, missing, now })
-  await callModel($, s, seq, pack, f, words, { caps, today })
+// ---- What is typed, cleared up (clear.ts): no guess at the rest, nothing added.
+async function sayRefining($: EngineInterface): Promise<void> {
+  if (await inApp($)) await showMood($, 'think')
+}
+
+async function clearUp($: EngineInterface, s: Sess, seq: number, f: DraftFacts, marked: string, windows: CallWindows): Promise<void> {
+  const d = s.draft
+  // Tab replaces the box: a paste, a picture or a secret in it would be lost.
+  if (f.hasPaste || scrub(marked) !== marked) return checklistFallback($, s, seq, f, 'a paste or a secret in the draft')
+  if (clearQuiet(await loadRows($), f.now, (await storeGet<number>($, 'hintResetAt')) ?? 0)) return dbg($, 'clear: quiet today (5 skipped in a row)')
+  const told = await readFeedback($)
+  if (wasWrong(told, 'live', f.typed)) return dbg($, 'clear: not wanted for a prompt like this')
+  const hit = s.cleared.find(x => x.typed === f.typed)
+  if (hit) return judgeClear($, s, seq, hit.answer, hit.chat, f, { lane: 'cache' }, hit.way)
+  const go = await mayCall($, s, seq, f, ['clear'], windows)
+  if (!go) return
+  const rows = await $.session.messages({ last: CLEAR_MESSAGES }).catch(() => [])
+  const chat = clearChat((Array.isArray(rows) ? rows : []).filter(m => typeof m === 'object' && m !== null && 'role' in m && typeof (m as { text?: unknown }).text === 'string') as unknown as { role: string; text: string }[])
+  const ways: Way[] = (await waysFor($, f.typed, f.fill, true)).filter(w => !s.waysShown.has(w.id))
+  if (d.seq !== seq) return
+  const prompt = clearPrompt(f.typed, chat, f.lang, [...feedbackLines(told, f.typed), ...missingLines(typeOf(f.typed, f.intent).missing), ...wayLines(ways)])
+  dbg($, `call start: ${cfg.hintModel} · draft ${seq} · clear · about ${estTokens(prompt)} tokens`)
+  await callModel($, s, seq, buildClearRequest(prompt, cfg.hintModel, f.typed.length > DRAFT_CHARS ? LONG_TIMEOUT_MS : warmed ? TIMEOUT_MS : COLD_TIMEOUT_MS), f, async (text, meta) => {
+    const a = parseClear(text)
+    if (a === null) {
+      d.last = { words: go.words, result: 'dropped' }
+      return dbg($, 'reject parse: not the JSON asked for')
+    }
+    const way = parseWay(a, ways, PACE[often].fitLive)
+    dbg($, `way: ${typeof a.way === 'string' && a.way ? a.way : 'none'} (fit ${String(a.fit ?? 0)}) of ${ways.length}`)
+    await keepWay($, f.typed, way)
+    s.cleared = [...s.cleared, { typed: f.typed, answer: a, chat, ...(way ? { way } : {}) }].slice(-20)
+    await judgeClear($, s, seq, a, chat, f, meta, way)
+  }, go)
+}
+
+async function judgeClear($: EngineInterface, s: Sess, seq: number, answer: ClearAnswer, chat: ClearChat, f: DraftFacts, meta: CallMeta, way?: WayShown): Promise<void> {
+  const d = s.draft
+  const v = checkClear(answer.best, f.typed, chat, f.lang)
+  let adds: Added[] = checkAdds(answer.adds, f.typed, chat, f.lang, 'ok' in v ? v.ok : '').filter(a => !skipped().includes(a.piece))
+  dbg($, `clear: ${'ok' in v ? 'rewritten' : 'same' in v ? 'fine as typed' : `rewrite held back (${v.drop})`} · added ${adds.map(a => a.piece).join(',') || 'nothing'} of ${Array.isArray(answer.adds) ? answer.adds.length : 0}`)
+  // Without a rewrite to trust, the pieces go under their own words.
+  const base = 'ok' in v && (adds.length > 0 || !onlySpelling(v.ok, f.typed)) ? v.ok : adds.length > 0 ? f.typed.trim() : null
+  const tip = way ? `${way.title}. ${wayText(way, false)}` : undefined
+  if (base === null) {
+    // A better way stands on its own where there is no other suggestion.
+    if (way) {
+      s.waysShown.add(way.id)
+      return present($, s, seq, { kind: 'best', lane: meta.lane, ghost: '', line: `✦ ${tip}`, ref: WAY_REF, way }, f, meta)
+    }
+    if ('same' in v || 'ok' in v) {
+      if (await inApp($)) void showMood($, 'good').catch(() => undefined)
+      d.last = { words: wordsOf(f.typed), result: 'none' }
+      if (cfg.profile === 'test' && s.draft === d && d.seq === seq) await paintMark($, d, FINE)
+      return
+    }
+    d.last = { words: wordsOf(f.typed), result: 'dropped' }
+    return checklistFallback($, s, seq, f, 'a rewrite held back')
+  }
+  const names = () => adds.map(a => a.piece)
+  const block = () => bestBlock({ best: withAdds(base, adds), adds: names(), lesson: tip ? null : lessonFor(teach, names()), ghost: false, width: COLUMNS, rows: f.typed.length > DRAFT_CHARS ? LONG_ROWS : CLEAR_ROWS, ...(tip ? { tip } : {}) })
+  // Too tall for the block: the least useful piece goes first.
+  let line = block()
+  while (line === null && adds.length > 0) {
+    adds = adds.slice(0, -1)
+    line = block()
+  }
+  if (line === null || (adds.length === 0 && !('ok' in v))) {
+    d.last = { words: wordsOf(f.typed), result: 'dropped' }
+    return checklistFallback($, s, seq, f, 'more rows than the block shows')
+  }
+  if (way) s.waysShown.add(way.id)
+  await present($, s, seq, { kind: 'best', lane: meta.lane, ghost: '', line, ref: CLEAR_REF, best: { text: withAdds(base, adds), adds: names() }, base, pieces: adds, ...(way ? { way } : {}) }, f, meta)
 }
 
 // ---- §4.1 the call, with the indicator past 250 ms; every outcome logged
 // with its tokens (in / cached read / cache write / out) and latency.
-async function callModel($: EngineInterface, s: Sess, seq: number, pack: Pack, f: DraftFacts, words: string[], o: { caps: CallCaps; today: string }): Promise<void> {
+async function callModel($: EngineInterface, s: Sess, seq: number, req: ModelCompleteRequest, f: DraftFacts, answered: (text: string, meta: CallMeta) => Promise<void>, o: { caps: CallCaps; today: string }): Promise<void> {
   const d = s.draft
   const stop = new AbortController()
   d.stop = stop
   d.started++
+  // An app draws no mark in its box: the coach says it there, at once (the timer
+  // below may run late).
+  const said = sayRefining($).catch(() => undefined)
   d.indicator = $.clock.after(INDICATOR_MS, () => {
     if (d.stop !== stop || s.draft !== d || d.seq !== seq || d.ghost) return
     paintMark($, d, REFINING).then(() => dbg($, 'indicator: ◇ refining… (call past 250 ms)'), () => undefined)
   })
-  const req = buildHintRequest(pack, cfg.hintModel, warmed ? TIMEOUT_MS : COLD_TIMEOUT_MS)
-  dbg($, `call start: ${cfg.hintModel} · draft ${seq} · open ${pack.open.join(',')} · pack ≈${estTokens(pack.text)} tokens + system ≈${estTokens(SYSTEM_V4)} (cached) · F${pack.files.length} P${pack.quote ? 1 : 0} E${pack.error ? 1 : 0} S${pack.stat ? 1 : 0}`)
   const t0 = await $.clock.now()
   let outcome: CallOutcome = 'failed'
   let tokens = 0
@@ -727,8 +943,8 @@ async function callModel($: EngineInterface, s: Sess, seq: number, pack: Pack, f
       if ('usage' in r && r.usage) tokens = costOf(r.usage)
       dbg($, `call end: ${r.reason}${r.reason === 'aborted' ? (stop.signal.aborted ? ' (typing)' : ' (timeout)') : ''} after ${ms}ms${tokens ? ` · ${tokens} tokens spent` : ''}`)
       // Live run 2026-12-18: a call cut by typing within a second spent next
-      // to nothing; it does not use up the draft's calls (10 cuts at most).
-      if (outcome === 'aborted' && ms < 1500 && d.cuts < 10) {
+      // to nothing; it does not use up the draft's calls (2 cuts at most).
+      if (outcome === 'aborted' && ms < 1500 && d.cuts < 2) {
         d.cuts++
         d.started--
       }
@@ -739,25 +955,18 @@ async function callModel($: EngineInterface, s: Sess, seq: number, pack: Pack, f
     warmed = true
     const u = r.usage
     tokens = costOf(u)
-    const cut = u.output_tokens >= HINT_MAX_TOKENS - 16
-    dbg($, `call end: answered after ${ms}ms · in ${u.input_tokens} · cached ${u.cache_read_input_tokens} · cache write ${u.cache_creation_input_tokens} · out ${u.output_tokens}/${HINT_MAX_TOKENS}${cut ? ' (cut)' : ''} · model ${r.model ?? '?'}`)
+    const cut = u.output_tokens >= (req.maxTokens ?? HINT_MAX_TOKENS) - 16
+    dbg($, `call end: answered after ${ms}ms · in ${u.input_tokens} · cached ${u.cache_read_input_tokens} · cache write ${u.cache_creation_input_tokens} · out ${u.output_tokens}/${req.maxTokens ?? HINT_MAX_TOKENS}${cut ? ' (cut)' : ''} · model ${r.model ?? '?'}`)
     d.calls++
     const meta = { latencyMs: ms, tokensIn: u.input_tokens + u.cache_creation_input_tokens, tokensCached: u.cache_read_input_tokens, tokensOut: u.output_tokens }
-    const a = parseAnswer(r.text)
-    if (!a) {
-      d.last = { words, result: 'dropped' }
-      dbg($, 'reject parse: not the JSON asked for')
-      await editRows($, rs => [...rs, { id: `${activeSid ?? ''}:${seq}:${f.now}`, ts: f.now, sessionId: activeSid ?? '', kind: 'done', lane: 'model', shown: false, dropped: 'parse', lang: f.lang, ...meta }])
-      return
-    }
-    s.cache = cachePut(s.cache, { key: cacheKey(f.typed), typed: f.typed, answer: a, pack })
-    await judge($, s, seq, a, pack, f, { lane: 'model', ...meta })
+    await answered(r.text, { lane: 'model', ...meta })
   } catch (err) {
     dbg($, `after the call failed: ${err}`)
   } finally {
     if (d.stop === stop) d.stop = undefined
     d.indicator?.cancel()
     d.indicator = undefined
+    void said.then(() => doneThinking($)).catch(() => undefined)
     // The indicator goes on any end; nothing replaces it but a suggestion (or the test ✓).
     if (s.draft === d && d.seq === seq && d.marked === REFINING) await paintMark($, d, null)
     s.caps = afterCall(o.caps, outcome, tokens, await $.clock.now(), o.today)
@@ -814,11 +1023,11 @@ async function checklistFallback($: EngineInterface, s: Sess, seq: number, f: Dr
 }
 
 // ---- Display: the caps, the held-back group, then the paint.
-async function present($: EngineInterface, s: Sess, seq: number, offer: Offer & { plain?: string }, f: DraftFacts, meta: Partial<CallMeta> = {}): Promise<void> {
+async function present($: EngineInterface, s: Sess, seq: number, offer: Offer & { plain?: string; way?: WayShown; base?: string; pieces?: Added[] }, f: DraftFacts, meta: Partial<CallMeta> = {}): Promise<void> {
   const d = s.draft
   const sid = await $.session.id()
   if (d.seq !== seq) return dbg($, `reject V3: the draft changed (${offer.kind})`)
-  const lim = limitsFor(cfg.profile, cfg.dailyCalls)
+  const lim = limits()
   // The gap is checked before the call (it saves calls); a new draft is never left blank by it.
   const blocked = showBlock({ shownOpen: s.shownOpen, sentSinceShown: s.sentSinceShown, gap: 0, draftShown: d.shown || d.ghost !== undefined }, offer.kind, lim)
   if (blocked) return dbg($, `not shown: ${offer.kind} (show cap: ${blocked}, gap ${s.gap})`)
@@ -840,8 +1049,10 @@ async function present($: EngineInterface, s: Sess, seq: number, offer: Offer & 
     if (!d.ghost) d.shown = true
     return
   }
-  const painted = await $.prompt.paint({ text: d.text, decorations: ghostDecorations(d.text, offer.ghost, offer.line) }).catch(() => ({ isPainted: false }))
-  if (!painted.isPainted || s.draft !== d || d.seq !== seq) {
+  const painted = await paint($, { text: d.text, decorations: ghostDecorations(d.text, offer.ghost, offer.line) }).catch(() => ({ isPainted: false }))
+  // Not painted: stale only if the box reads something else; else its row alone shows it.
+  const stale = !painted.isPainted && (await $.prompt.read().catch(() => null))?.text !== d.text
+  if (stale || s.draft !== d || d.seq !== seq) {
     dbg($, `reject V3: paint refused (the box no longer reads the draft) · ${offer.kind}`)
     await editRows($, r => [...r, { ...base, dropped: 'V3' }])
     return
@@ -853,7 +1064,7 @@ async function present($: EngineInterface, s: Sess, seq: number, offer: Offer & 
   d.rows.push({ ...row, shown: true })
   s.sentSinceShown = 0
   await $.store.set('hintShownCount', ((await storeGet<number>($, 'hintShownCount')) ?? 0) + 1)
-  await update($, liveHint, (): LiveHint => ({ line: offer.line, add: !!offer.take, best: !!offer.best }))
+  await update($, liveHint, (): LiveHint => ({ line: offer.line, add: !!offer.take, best: !!offer.best, base: d.text, painted: painted.isPainted, ...(offer.take?.mode === 'append' ? { ending: offer.take.text } : {}), ...(offer.best ? { text: offer.base ?? offer.best.text } : {}), ...(offer.pieces?.length ? { adds: offer.pieces.map(a => ({ ...a, on: true })) } : {}), ...(offer.way ? { way: offer.way } : {}) }))
   dbg($, `shown: ${offer.kind} (${offer.lane}${offer.gain !== undefined ? `, gain ${offer.gain}` : ''}) ref ${offer.ref} · ${offer.take ? `${offer.take.mode} ${Array.from(offer.take.text).length} chars` : 'line only'} · "${offer.line}"`)
   await editRows($, r => [...r, { ...base, shown: true, line: offer.line }])
 }
@@ -933,7 +1144,7 @@ export async function hintSubmit($: EngineInterface, text: string): Promise<Subm
   if (d.rows.length) dbg($, `sent: ${d.rows.length} row(s) settled`)
   s.draft = newDraft(d.seq + 1)
   // Hint audit 2026-12-18: the sent draft's hint never stays painted over the empty box.
-  if (d.ghost || d.marked || d.rows.some(r => r.shown)) await $.prompt.paint({ text: '', decorations: [] }).catch(() => undefined)
+  if (d.ghost || d.marked || d.rows.some(r => r.shown)) await paint($, { text: '', decorations: [] }).catch(() => undefined)
   return { taken: [...d.taken, ...(d.bestTaken ? ['best'] : [])], own }
 }
 
@@ -979,10 +1190,10 @@ export async function hintTurnDone($: EngineInterface, live: LiveTurn, interrupt
 // ---- The one question before any draft leaves: what goes, exactly, and
 // what comes back (author's decisions: v2's, v3's error line, v4's last
 // answer line and rewrite).
-export const SENT = 'your unsent draft (secrets taken out), a few of your file names and past-prompt summaries, the last error line Claude saw, your last message in this chat, and the first line of Claude\'s last answer'
+export const SENT = 'your unsent draft, your last few messages in this chat and most of Claude\'s last answer, with your notes to me and the names of your skills (secrets taken out)'
 function consentQuestion(): string {
-  const model = /haiku/i.test(cfg.hintModel) ? 'Claude Haiku, a small model' : cfg.hintModel
-  return `Typing hints: may yescoach send ${SENT} to ${model}? It suggests how to finish your sentence (→ adds it) and a short rewrite of your prompt (Tab uses it). It uses a little of your plan.`
+  const model = /haiku/i.test(cfg.hintModel) ? 'Claude Haiku, a small model' : /sonnet/i.test(cfg.hintModel) ? 'Claude Sonnet' : cfg.hintModel
+  return `Typing hints: may yescoach send ${SENT} to ${model}? It rewrites what you typed so Claude understands it the first time, and adds the details that are missing (Tab uses it, and you can still change it). It may point to one of your skills that fits. It uses a little of your plan.`
 }
 const YES = 'Yes, send drafts'
 const NO = 'No, local hints only'
@@ -1016,7 +1227,7 @@ async function askOnFetch($: EngineInterface, s: Sess, sid: string, seq: number)
 // Right after /coach start's read, when no answer is kept yet.
 export async function askAfterStart($: EngineInterface): Promise<void> {
   if (!cfg.liveHints || !cfg.aiHints) return
-  if ((await storeGet<string>($, CONSENT_KEY)) !== undefined) return
+  if ((await consentOf($)) !== undefined) return
   const s = sess(await $.session.id())
   if (s.consentAsked) return
   await askConsent($, s, 'after /coach start')
@@ -1029,25 +1240,25 @@ export async function coachHints($: EngineInterface, arg: string): Promise<Comma
   const now = await $.clock.now()
   if (arg === 'off') {
     await $.store.set('hintsOff', true)
-    await clearStanding($)
+    await applyLive($)
     return said('Typing hints are off. /coach hints on brings them back.')
   }
   if (arg === 'on') {
     await $.store.set('hintsOff', false)
     await $.store.set('hintResetAt', now)
     if (cfg.aiHints) await $.store.set(CONSENT_KEY, 'yes')
-    return said(cfg.liveHints
-      ? `Typing hints are on${cfg.aiHints ? `: ${SENT} go to ${cfg.hintModel}, for how to finish your sentence (→ adds it) and a short rewrite of your prompt (Tab uses it). /coach hints off stops it` : ' (local only)'}.`
-      : 'Typing hints are off in the plugin settings (liveHints).')
+    await applyLive($)
+    return said(`Typing hints are on${cfg.aiHints ? `: ${SENT} go to ${cfg.hintModel}, for a clear rewrite of what you typed with the missing details added (Tab uses it). /coach hints off stops it` : ' (local only)'}.`)
   }
   const rows = await loadRows($)
-  const consent = await storeGet<string>($, CONSENT_KEY)
+  const consent = await consentOf($)
   const off = (await storeGet<boolean>($, 'hintsOff')) === true || !cfg.liveHints
   const status = off ? 'Typing hints: off · /coach hints on' : `Typing hints: on · ${cfg.aiHints && consent === 'yes' ? `written by ${cfg.hintModel} from your draft` : cfg.aiHints && consent === undefined ? 'local until you say yes once' : 'local only'} · profile ${cfg.profile} · /coach hints off`
   const turns = await historyFor($)
   const weekTokens = turns.filter(t => now - Date.parse(t.ts) < 7 * DAY).reduce((n, t) => n + t.tokens, 0)
   const weekly = weeklyHintLines(rows, now, weekTokens > 0 ? { weekTokens } : {})
   const quiet = quietLines(mutedState(rows, now, { resetAt: (await storeGet<number>($, 'hintResetAt')) ?? 0, firstOnAt: (await storeGet<number>($, 'hintFirstOnAt')) ?? now, thumbs: (await storeGet<{ kind: string; ref?: string }[]>($, 'hintMutes')) ?? [], quietDays: limitsFor(cfg.profile, cfg.dailyCalls).quietDays }))
+  if (clearQuiet(rows, now, (await storeGet<number>($, 'hintResetAt')) ?? 0)) quiet.push('Clear rewrites are resting until tomorrow: you skipped 5 in a row · /coach hints on to bring them back')
   const last = rows.filter(r => r.shown && r.line).slice(-BAND_ROWS).reverse()
   if (last.length) await claimSlot($, 'hints')
   if (last.length) await update($, hintsBand, (): HintsBand => ({ rows: last.map(r => ({ id: r.id, kind: r.kind, ...(r.ref ? { ref: r.ref } : {}), line: r.line!, ts: r.ts })) }))
@@ -1056,6 +1267,7 @@ export async function coachHints($: EngineInterface, arg: string): Promise<Comma
 
 export async function coachQuiet($: EngineInterface): Promise<CommandRunResult> {
   await $.store.set('quietDay', dayOf(await $.clock.now()))
+  await showLook($)
   await clearStanding($)
   return said('Quiet for today: no typing hints until tomorrow.')
 }
@@ -1067,7 +1279,7 @@ async function clearStanding($: EngineInterface): Promise<void> {
   if (s.draft.ghost) await settle($, s, s.draft.ghost, 'cleared', 'hints turned off')
   s.draft.ghost = undefined
   s.draft.shown = true
-  await $.prompt.paint({ decorations: [] }).catch(() => undefined)
+  await paint($, { decorations: [] }).catch(() => undefined)
 }
 
 export async function closeHintsBand($: EngineInterface): Promise<void> {
@@ -1084,6 +1296,7 @@ async function thumbsDown($: EngineInterface, id: string): Promise<void> {
   const misses = (await storeGet<{ ts: number; line: string }[]>($, 'hintMisses')) ?? []
   await $.store.set('hintMisses', [...misses, { ts: await $.clock.now(), line: row.line }].slice(-200))
   dbg($, `thumbs down: ${row.kind} ${row.ref ?? ''}`)
+  if (cur!.rows.length === 1) return askFeedback($, { kind: row.ref === CLEAR_REF ? 'live' : row.kind, draft: '', said: row.line })
   await update($, hintsBand, (b): HintsBand => (b ? (b.rows.length > 1 ? { rows: b.rows.filter(r => r.id !== id) } : null) : null))
 }
 
@@ -1125,6 +1338,7 @@ export async function takeHint($: EngineInterface, how: 'add' | 'best'): Promise
     d.bestTaken = g.best!.adds as Habit[]
     const r = await $.prompt.fill({ text: cleanText(g.best!.text), mode: 'replace' }).catch(() => ({ isFilled: false }))
     if (!r.isFilled) { d.accepting = undefined; d.bestTaken = undefined }
+    else await taken($, d, cleanText(g.best!.text))
     return
   }
   const take = acceptable(d.ghost, { text: d.text, cursor: d.text.length })
@@ -1132,6 +1346,37 @@ export async function takeHint($: EngineInterface, how: 'add' | 'best'): Promise
   d.accepting = { rowId: d.ghost.rowId, key: 'button add', text: take.text, mode: take.mode }
   const r = await $.prompt.fill({ text: cleanText(take.text), mode: take.mode }).catch(() => ({ isFilled: false }))
   if (!r.isFilled) d.accepting = undefined
+  else await taken($, d, take.mode === 'append' ? d.text + cleanText(take.text) : cleanText(take.text))
+}
+// An app may not report our own fill as a change of its box: the suggestion is
+// settled here then, so its card goes.
+async function taken($: EngineInterface, d: Draft, text: string): Promise<void> {
+  if (d.accepting) await hintChange($, { text, cursor: text.length, origin: { kind: 'plugin', name: 'yescoach' } } as unknown as PromptChangeInput)
+}
+
+// The better way on a live suggestion: done, and the suggestion goes.
+async function takeLiveWay($: EngineInterface, way: WayShown): Promise<void> {
+  const box = await attempt(() => $.prompt.read())
+  if (await useWay($, way, box?.text ?? '')) {
+    await update($, liveHint, (): LiveHint => null)
+    await showMood($, 'happy')
+  }
+}
+// A piece taken out of the suggestion, or put back: what Use this takes follows.
+async function flipPiece($: EngineInterface, piece: string | null): Promise<void> {
+  const d = activeSid === undefined ? undefined : sessions.get(activeSid)?.draft
+  const hint = await read($, liveHint)
+  if (!d?.ghost?.best || !hint?.adds || hint.text === undefined) return
+  const adds = hint.adds.map(a => (piece === null ? { ...a, on: true } : a.piece === piece ? { ...a, on: !a.on } : a))
+  const on = adds.filter(a => a.on)
+  d.ghost.best = { text: withAdds(hint.text, on), adds: on.map(a => a.piece) }
+  await update($, liveHint, (h): LiveHint => (h ? { ...h, adds } : h))
+}
+// "Not helpful?" on a live suggestion.
+async function notHelpful($: EngineInterface, hint: NonNullable<LiveHint>): Promise<void> {
+  await dismissHint($)
+  const way = hint.text === undefined ? hint.way : undefined
+  await askFeedback($, way ? { kind: `way:${way.id}`, draft: hint.base, said: way.title, id: `way:${way.id}`, name: way.title } : { kind: 'live', draft: hint.base, said: hint.text ?? hint.line })
 }
 
 export async function dismissHint($: EngineInterface): Promise<void> {
@@ -1142,23 +1387,65 @@ export async function dismissHint($: EngineInterface): Promise<void> {
   const g = d.ghost
   d.ghost = undefined
   await settle($, s, g, 'dismissed', '✕')
-  await $.prompt.paint({ text: d.text, decorations: [] }).catch(() => undefined)
+  await paint($, { text: d.text, decorations: [] }).catch(() => undefined)
 }
 
+// Where the box shows the hint itself and the keys work (a terminal with
+// yescoach-keys), the row would say it twice: not drawn. A terminal without the
+// keys gets the buttons alone; every other surface the text and the buttons.
+// (No local may be named `h`: it is what draws an element.)
 export async function drawLiveHint($: EngineInterface, e: RenderInput<'AbovePrompt'>, next: Next<'ui.render', RenderInput<'AbovePrompt'>>) {
-  const h = await read($, liveHint)
-  if (!h || e.props.hasSurvey) return next(e)
+  const hint = await read($, liveHint)
+  // Refining, where there is no room for the coach to say it.
+  if (!hint && isApp(e.surface) && !e.props.hasSurvey && !hasRoom() && (await read($, moodAtom)) === 'think') {
+    const { Box, Text } = $.ui.resolve(e)
+    return <Box flexDirection="column">{await next(e)}<Text dimColor>{REFINING}</Text></Box>
+  }
+  if (!hint || e.props.hasSurvey) return next(e)
+  const inBox = e.surface === 'terminal' && hint.painted
+  if (inBox && (await read($, keysReady))) return next(e)
   const { Box, Button, Text } = $.ui.resolve(e)
+  if (isApp(e.surface)) {
+    const way = hint.way
+    const wayButton = way && way.act.kind !== 'tell' ? <Button key="hint-way" label={way.button} {...(hint.text === undefined ? { variant: 'primary' as const } : {})} onPress={() => takeLiveWay($, way)} /> : null
+    const no = <Button key="hint-no" label="Not helpful?" plain dimColor onPress={() => notHelpful($, hint)} />
+    const close = <Button key="hint-dismiss" label="Close" onPress={() => dismissHint($)} />
+    const lines = (hint.text ?? hint.line.replace(/^[✦◆◇] /, '').replace(/→ add( · )?/, '')).split('\n').filter(l => l.trim() !== '' && !l.startsWith('  tab use it'))
+    const adds = hint.adds ?? []
+    const el = $.ui.resolve(e)
+    const ours = hint.text !== undefined
+      ? card(el, e.surface, {
+        title: 'A better version',
+        body: [
+          promptBlock(el, [...lines.map(text => ({ text })), ...adds.filter(a => a.on).map(a => ({ text: a.text, added: true, out: <Button key={`hint-piece-${a.piece}`} label="✕" plain dimColor onPress={() => flipPiece($, a.piece)} /> }))]),
+          adds.some(a => !a.on) ? <Box flexDirection="row"><Button key="hint-back" label="Put lines back" plain dimColor onPress={() => flipPiece($, null)} /></Box> : null,
+          way ? <Box flexDirection="column"><Text weight="semibold">{way.title}</Text><Text dimColor>{wayText(way, true)}</Text></Box> : null,
+        ],
+        buttons: [<Button key="hint-best" label="Put in my box" variant="primary" onPress={() => takeHint($, 'best')} />, wayButton, close], side: no,
+      })
+      : way
+      ? card(el, e.surface, { title: way.title, body: [<Text>{wayText(way, true)}</Text>], buttons: [wayButton, close], side: no })
+      : card(el, e.surface, {
+        body: [<Box flexDirection="column">{lines.map(l => <Text>{l}</Text>)}</Box>, hint.ending ? <Text dimColor>{`…${hint.ending}`}</Text> : null],
+        buttons: [hint.add ? <Button key="hint-add" label="Add" variant="primary" onPress={() => takeHint($, 'add')} /> : null, close], side: no,
+      })
+    return <Box flexDirection="column">{await next(e)}{ours}</Box>
+  }
+  // The keys' own words go: the buttons stand for them.
+  const rows = hint.line.split('\n').filter(l => l.trim() !== '' && !l.startsWith('  tab use it')).map(l => l.replace(/→ add( · )?/, '').replace(/^✦ /, ''))
   return (
     <Box flexDirection="column">
       {await next(e)}
-      <Box flexDirection="row" gap="sm">
-        <Text color="warning">✦</Text>
-        <Text dimColor>{h.line}</Text>
-      </Box>
+      {inBox ? null : rows.map((l, i) => (
+        <Box flexDirection="row" gap="sm">
+          <Text color="warning">{i === 0 ? '✦' : ' '}</Text>
+          <Text dimColor>{l}</Text>
+        </Box>
+      ))}
+      {!inBox && hint.ending ? <Box flexDirection="row" gap="sm"><Text> </Text><Text>{`…${hint.ending}`}</Text></Box> : null}
       <Box flexDirection="row" gap="sm" marginLeft={2}>
-        {h.add ? <Button key="hint-add" label="Add" onPress={() => takeHint($, 'add')} /> : null}
-        {h.best ? <Button key="hint-best" label="Use better" onPress={() => takeHint($, 'best')} /> : null}
+        {hint.add ? <Button key="hint-add" label="Add" onPress={() => takeHint($, 'add')} /> : null}
+        {hint.best ? <Button key="hint-best" label="Use better" onPress={() => takeHint($, 'best')} /> : null}
         <Button key="hint-dismiss" label="✕" onPress={() => dismissHint($)} />
       </Box>
     </Box>

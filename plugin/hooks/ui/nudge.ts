@@ -5,11 +5,13 @@
 import type { EngineInterface } from 'claude-code'
 import { loadTurns } from '../lib/ingest'
 import { dayOf } from '../lib/ledger'
+import { isOn } from './settings'
 
 export const NUDGE_LINE = 'yescoach: your day is ready — /coach today to see it and today\'s pro move'
 const DAY = 86_400_000
 
 async function sayIt($: EngineInterface): Promise<void> {
+  if (!(await isOn($, 'evening'))) return
   const now = await $.clock.now()
   const today = dayOf(now)
   if ((await $.store.get('nudgedDay')) === today) return

@@ -10,6 +10,11 @@
       "name": "yescoach",
       "source": "./plugin",
       "description": "A coach that teaches you to use Claude Code (and any AI) better, from your own local history."
+    },
+    {
+      "name": "yescoach-keys",
+      "source": "./keys",
+      "description": "The moving coach in Claude Desktop and the terminal keys for yescoach. Comes with yescoach; no need to install it yourself."
     }
   ]
 }
