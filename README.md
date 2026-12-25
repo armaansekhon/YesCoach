@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-30_seconds-e8743f?style=for-the-badge" alt="Install in 30 seconds"></a>
+  <a href="#whats-new"><img src="https://img.shields.io/badge/version-0.6.0-8df0a8?style=for-the-badge" alt="Version 0.6.0"></a>
   <a href="#your-data"><img src="https://img.shields.io/badge/no_servers-your_own_Claude_only-1f1c1a?style=for-the-badge" alt="No servers, only your own Claude"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8df0a8?style=for-the-badge" alt="MIT license"></a>
 </p>
@@ -40,6 +41,45 @@ YesCoach stands next to your message box and closes that gap, one prompt at a ti
 Restart Claude, open a chat and start typing. He will be there.
 
 Then say hello properly with `/coach start`.
+
+**What you need**
+
+| | Version |
+|---|---|
+| Claude Desktop (Mac or Windows) | The newest one. Tested on Mac with Desktop 19.56994 |
+| Claude Code in the terminal | 2.1.333 or newer for everything, 2.1.300 or newer for the basics |
+
+To see your Desktop version: **Claude > About Claude** on Mac, **Help > About Claude** on Windows. To update it, use **Check for Updates** in the same menu.
+
+## Update
+
+Already have YesCoach? Run these two in a terminal, in this order, then restart Claude:
+
+```text
+claude plugin marketplace update yescoach
+claude plugin update yescoach@yescoach
+```
+
+**Never want to do this again?** In Claude Code, type `/plugin`, open **Marketplaces**, choose **yescoach** and turn on auto-update.
+
+<details>
+<summary><b>The update isn't working</b></summary>
+<br>
+
+- **"Already at the latest version", but it's old:** run the first command, then the second again. Without the first, Claude looks at an old list.
+- **"yescoach-keys is not installed":** finish with the second command. If it still says so, run `claude plugin install yescoach-keys@yescoach`.
+- **Check your version:** `claude plugin list` should show yescoach 0.6.0.
+
+</details>
+
+## What's new
+
+**0.6.0**
+- The coach now stands on your message box in Claude Desktop
+- Better prompts while you type
+- `??` asks you a question when only you know the answer
+- A side panel: Now, Learn, My week, Settings
+- Funny lines, in English and Hinglish
 
 ## When you are vague, he asks
 
@@ -141,7 +181,7 @@ Found a problem? Please [open an issue](https://github.com/armaansekhon/YesCoach
 <summary><b>Something not working?</b></summary>
 <br>
 
-- **Needs Claude Code 2.1.300 or newer.** The moving coach and the terminal keys need 2.1.333. In Claude Desktop, choose *Check for Updates*, then restart.
+- **Check your version** in [What you need](#install). An old Claude Desktop won't show the coach.
 - **You don't see him:** he appears once a chat has started, in the Code tab, in chats that run on your own computer.
 - **Still nothing:** type `/coach doctor`.
 
