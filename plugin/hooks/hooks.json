@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/update-note.sh\" || exit 0",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/update-note.sh\"; exit 0",
             "timeout": 5
           }
         ]

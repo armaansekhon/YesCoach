@@ -1,6 +1,6 @@
 {
   "name": "yescoach",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "A coach that teaches you to use Claude Code (and any AI) better, from your own local history: typing hints, a check before you send, a daily report, and one pro move a day.",
   "author": {
     "name": "Armaan Sekhon",

@@ -183,10 +183,18 @@ async function upsertMonth($: EngineInterface, path: string, incoming: Turn[], d
     }
     const r = (text === '' && version > 0 && (await attempt(() => $.fs.remove(path, { ifVersion: version })))?.isDeleted)
       // Also where the file cannot be removed (an older Claude Code): left empty.
-      || await $.fs.write(path, text, { ifVersion: version }).then(s => s.isSet)
+      || await $.fs.write(path, text, { ifVersion: version }).then(s => (s ? s.isSet : true))
     if (r) return added
   }
   throw new Error(`yescoach: ${path} kept changing`)
+}
+
+// The offsets with their version. An older store (seen on 2.1.300) keeps none and
+// answers the bare value (undefined on a first read): version undefined there.
+async function heldOffsets($: EngineInterface): Promise<{ value?: Offsets; version?: number }> {
+  const r = (await $.store.get('offsets', { isVersioned: true })) as { value?: Offsets; version?: unknown } | Offsets | undefined
+  if (r && typeof r.version === 'number') return r as { value?: Offsets; version: number }
+  return r ? { value: r as Offsets } : {}
 }
 
 // Saves this run's offsets. On a version conflict it re-reads them and leaves
@@ -194,7 +202,7 @@ async function upsertMonth($: EngineInterface, path: string, incoming: Turn[], d
 // saw the file at another size, the entry is dropped so the next run re-reads
 // it (this run may have stored an older snapshot of its turns). Entries under
 // `under` that this run's listing did not find are dropped, so the key stays small.
-async function saveOffsets($: EngineInterface, start: Offsets, version: number, mine: Offsets, under: string, listed: Set<string>): Promise<void> {
+async function saveOffsets($: EngineInterface, start: Offsets, version: number | undefined, mine: Offsets, under: string, listed: Set<string>): Promise<void> {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   let base = start
   for (let i = 0; i < TRIES; i++) {
@@ -205,9 +213,11 @@ async function saveOffsets($: EngineInterface, start: Offsets, version: number, 
     }
     for (const path of Object.keys(merged)) if (path.startsWith(under) && !listed.has(path)) delete merged[path]
     if (same(merged, base)) return
+    // No versions here: saved as it is.
+    if (version === undefined) return void (await $.store.set('offsets', merged))
     const r = await $.store.set('offsets', merged, { ifVersion: version })
     if (r.isSet) return
-    const again = (await $.store.get('offsets', { isVersioned: true })) as { value?: Offsets; version: number }
+    const again = await heldOffsets($)
     base = again.value ?? {}
     version = again.version
   }
@@ -218,7 +228,7 @@ export async function ingest($: EngineInterface, opts: IngestOptions): Promise<{
   const { config, data } = await dirs($)
   const root = `${config}/projects`
   const cutoff = (await $.clock.now()) - opts.retentionDays * DAY
-  const held = (await $.store.get('offsets', { isVersioned: true })) as { value?: Offsets; version: number }
+  const held = await heldOffsets($)
   const start = held.value ?? {}
 
   const sessions = await findSessions($, root, opts.scope, opts.cwd)

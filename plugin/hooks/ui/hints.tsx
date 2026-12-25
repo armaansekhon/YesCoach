@@ -23,7 +23,9 @@ import { isOwnFill } from './box'
 import { card, hasRoom, isApp, promptBlock } from './card'
 import { askFeedback, readFeedback } from './feedback'
 import { doneThinking, showMood } from './mood'
-import { inApp } from '../lib/typed'
+import { inApp, inTerminal } from '../lib/typed'
+import { slashed } from '../lib/paths'
+import { closeBandLine, talksOver } from './brief'
 import { isOn, settings, showLook } from './settings'
 import { notePlan } from './plan'
 import { keepWay, useWay, waysFor } from './way'
@@ -353,8 +355,8 @@ async function walkRepo($: EngineInterface, cwd: string): Promise<FileFact[]> {
 async function changedFiles($: EngineInterface, cwd: string): Promise<FileFact[]> {
   const st = await attempt(() => $.vcs.status({ path: cwd }))
   if (!st || st.changes === undefined) return []
-  const root = `${cwd}/`
-  return st.changes.filter(c => c.state !== 'deleted').map(c => ({ path: c.path.startsWith(root) ? c.path.slice(root.length) : c.path, edits: 0, changed: true }))
+  const root = `${slashed(cwd)}/`
+  return st.changes.filter(c => c.state !== 'deleted').map(c => ({ ...c, path: slashed(c.path) })).map(c => ({ path: c.path.startsWith(root) ? c.path.slice(root.length) : c.path, edits: 0, changed: true }))
 }
 
 // ---- Stopping: the pause, a running call and the indicator, on any change.
@@ -576,7 +578,11 @@ async function otherMessage($: EngineInterface): Promise<string | null> {
   if ((await read($, reviewAtom))?.phase === 'thinking') return '?? review (checking)'
   if ((await read($, whyAtom)) !== null) return 'why'
   if ((await read($, overlayAtom)) !== null) return 'welcome'
-  if ((await read($, bandAtom)).phase !== 'idle') return 'first-run band'
+  const b = await read($, bandAtom)
+  if (b.phase !== 'idle') {
+    if (talksOver(b, (await inApp($)) && !(await inTerminal($)))) return 'first-run band'
+    await closeBandLine($)
+  }
   if ((await read($, hintsBand)) !== null) return '/coach hints band'
   return null
 }
@@ -1156,7 +1162,7 @@ export async function hintTurnDone($: EngineInterface, live: LiveTurn, interrupt
   const s = sess(await $.session.id())
   const now = await $.clock.now()
   const cwd = await $.session.cwd().catch(() => '')
-  const root = `${cwd}/`
+  const root = `${slashed(cwd)}/`
   const files = [...new Set(live.tools.filter(t => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(t.name)).map(t => t.input.file_path ?? t.input.notebook_path).filter((p): p is string => typeof p === 'string'))]
   const last = s.prompts[s.prompts.length - 1]
   if (last) {
@@ -1169,7 +1175,7 @@ export async function hintTurnDone($: EngineInterface, live: LiveTurn, interrupt
     const cost = afterCacheOf(live.usage)
     await editRows($, rows => rows.map(r => (ids.has(r.id) ? { ...r, ...(live.turnId ? { sentTurnId: live.turnId } : {}), costAfter: cost } : r)))
   }
-  const rel = files.filter(f => f.startsWith(root)).map(f => f.slice(root.length))
+  const rel = files.map(slashed).filter(f => f.startsWith(root)).map(f => f.slice(root.length))
   s.lastTurnFiles = rel
   if (rel.length && s.vocab) {
     const facts = s.facts.map(f => ({ ...f, lastTurn: false }))
@@ -1263,6 +1269,27 @@ export async function coachHints($: EngineInterface, arg: string): Promise<Comma
   if (last.length) await claimSlot($, 'hints')
   if (last.length) await update($, hintsBand, (): HintsBand => ({ rows: last.map(r => ({ id: r.id, kind: r.kind, ...(r.ref ? { ref: r.ref } : {}), line: r.line!, ts: r.ts })) }))
   return said([status, ...weekly, ...quiet, ...(last.length ? [] : ['No suggestions shown yet.'])].join('\n'))
+}
+
+// For /coach doctor: whether live suggestions can work here, and if not, why.
+export async function liveSays($: EngineInterface): Promise<string> {
+  const info = await attempt(() => $.session.info())
+  const offBox = await $.session.usage({ breakdown: 'summary' }).then(u => u.context.breakdown?.isPersistedOffBox, () => undefined)
+  const consent = await consentOf($)
+  const mode = hintMode({
+    liveHints: cfg.liveHints, aiHints: cfg.aiHints, screenReader: info?.isScreenReader, remote: info?.isWorkspaceRemote, dataRules: info?.dataRules, offBox,
+    quietToday: (await storeGet<string>($, 'quietDay')) === dayOf(await $.clock.now()), hintsOff: (await storeGet<boolean>($, 'hintsOff')) === true, ...(consent ? { consent } : {}),
+  })
+  if (mode.mode === 'ai') return 'ready.'
+  if (mode.mode === 'ask') return 'waiting for your yes. Start typing a prompt, pause for a few seconds, and I will ask.'
+  if (mode.reason === 'data rules unknown') return `off, free tips only. I can't check your company's rules, so I send nothing. ${info ? 'Check that you are signed in.' : 'A newer Claude Code can tell me.'}`
+  if (mode.reason.startsWith('data rules')) return "off, free tips only. Your company's rules limit what I may send."
+  if (mode.reason === 'remote control') return offBox ? 'off, free tips only, because this chat is also open on another device.' : "off, free tips only. I can't check if this chat is open on another device, so I send nothing."
+  if (mode.reason === 'said no to sending drafts') return 'off, free tips only, because you said no. To turn them on, type /coach hints on'
+  if (mode.reason === '/coach quiet') return 'quiet until tomorrow, as you asked.'
+  if (mode.reason === 'remote host') return 'off, because this chat runs on another computer.'
+  if (mode.reason === 'screen reader') return 'off with a screen reader.'
+  return mode.mode === 'local' ? 'off, free tips only. The AI part is off in the plugin options.' : 'off. /coach hints on brings them back.'
 }
 
 export async function coachQuiet($: EngineInterface): Promise<CommandRunResult> {

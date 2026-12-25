@@ -7,6 +7,10 @@ import type { CommandRunResult, EngineInterface, Next, RenderInput } from 'claud
 import type { DoctorOpen } from '../../types'
 import { blocks, FACE } from '../lib/coach-art'
 import { attempt } from '../lib/compat'
+import { liveSays } from './hints'
+import { FULL_FROM, updateLine } from './update'
+import { newerThan } from '../lib/pick'
+import { platformOf } from '../lib/open'
 import { dirs } from '../lib/ingest'
 import { claimSlot } from './slot'
 
@@ -25,7 +29,13 @@ export async function coachDoctor($: EngineInterface): Promise<CommandRunResult>
   const version = (await attempt(() => $.session.version()))?.version ?? '?'
   await claimSlot($, 'doctor')
   await update($, doctor, (): DoctorOpen => ({ ...FRESH, surfaces, version }))
-  return { text: `yescoach doctor · Claude Code ${version} · ${surfaces.join(', ') || 'no screen'}. Follow the steps above the message box.`, isTextDisplayOnly: true }
+  const platform = await platformOf($)
+  const lines = [
+    `yescoach doctor · Claude Code ${version} · ${platform ?? 'unknown system'} · ${surfaces.join(', ') || 'no screen'}. Follow the steps above the message box.`,
+    `Live suggestions: ${await liveSays($)}`,
+    ...(newerThan(FULL_FROM, version) ? [updateLine(version, platform)] : []),
+  ]
+  return { text: lines.join('\n'), isTextDisplayOnly: true }
 }
 
 // The room beside the box, as last asked for (kept here: a drawing writes no state).

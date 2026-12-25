@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-30_seconds-e8743f?style=for-the-badge" alt="Install in 30 seconds"></a>
-  <a href="#whats-new"><img src="https://img.shields.io/badge/version-0.7.0-8df0a8?style=for-the-badge" alt="Version 0.7.0"></a>
+  <a href="#whats-new"><img src="https://img.shields.io/badge/version-0.7.1-8df0a8?style=for-the-badge" alt="Version 0.7.1"></a>
   <a href="#your-data"><img src="https://img.shields.io/badge/no_servers-your_own_Claude_only-1f1c1a?style=for-the-badge" alt="No servers, only your own Claude"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8df0a8?style=for-the-badge" alt="MIT license"></a>
 </p>
@@ -46,10 +46,10 @@ Then say hello properly with `/coach start`.
 
 | | Version |
 |---|---|
-| Claude Desktop (Mac or Windows) | The newest one. Tested on Mac with Desktop 19.56994 |
+| Claude Desktop (Mac, Windows, or Linux beta) | The newest one. Tested on Mac with Desktop 19.56994 |
 | Claude Code in the terminal | 2.1.333 or newer for everything, 2.1.300 or newer for the basics |
 
-To see your Desktop version: **Claude > About Claude** on Mac, **Help > About Claude** on Windows. To update it, use **Check for Updates** in the same menu.
+To see your Desktop version: **Claude > About Claude** on Mac, **Help > About Claude** on Windows. To update it, use **Check for Updates** in the same menu. On Linux the app doesn't update itself: run `sudo apt update && sudo apt upgrade`, then restart it. In doubt, type `/coach doctor`: it shows your version and what works.
 
 ## Update
 
@@ -68,11 +68,15 @@ claude plugin update yescoach@yescoach
 
 - **"Already at the latest version", but it's old:** run the first command, then the second again. Without the first, Claude looks at an old list.
 - **"yescoach-keys is not installed":** finish with the second command. If it still says so, run `claude plugin install yescoach-keys@yescoach`.
-- **Check your version:** `claude plugin list` should show yescoach 0.7.0.
+- **Check your version:** `claude plugin list` should show yescoach 0.7.1.
 
 </details>
 
 ## What's new
+
+**0.7.1**
+- Linux and Windows fixes: `/coach start` works on older versions, and pages open in your browser
+- `/coach doctor` now says why live suggestions are quiet
 
 **0.7.0**
 - **Ask Coach**: say what you want to do, and he finds the best way to do it with Claude

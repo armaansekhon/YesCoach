@@ -123,6 +123,8 @@ export async function coachStart($: EngineInterface, options: FirstRunOptions): 
   // Agreed once: from here session.start keeps the history up to date.
   await $.store.set('firstRunDone', true)
   await $.store.set('firstRunDeclined', false)
+  // The welcome may have come up meanwhile (the app attaches as the command runs): it is answered.
+  await update($, overlay, (): Overlay => null)
   await update($, showHint, () => false)
   const startedAt = await $.clock.now()
   await update($, band, (): Band => ({ phase: 'reading', done: 0, total: 0, startedAt }))
@@ -153,15 +155,20 @@ export async function coachStart($: EngineInterface, options: FirstRunOptions): 
 // Another coach message takes the band: the band's one line closes; the
 // first-run welcome stays (it closes after the person's next message).
 export async function closeBandLine($: EngineInterface): Promise<void> {
-  await update($, band, (b): Band => (b.phase === 'brief' ? { phase: 'idle' } : b))
+  await update($, band, (b): Band => (b.phase === 'brief' || b.phase === 'failed' ? { phase: 'idle' } : b))
 }
 
 // The person's own next prompt closes the band's line or the welcome; a
 // prompt sent while the read runs leaves the line that comes after it.
 export async function closeBand($: EngineInterface): Promise<void> {
   await update($, overlay, (): Overlay => null)
-  await update($, band, (b): Band => (b.phase === 'brief' ? { phase: 'idle' } : b))
+  await update($, band, (b): Band => (b.phase === 'brief' || b.phase === 'failed' ? { phase: 'idle' } : b))
 }
+
+// Whether the band's message keeps live suggestions quiet. A read does. A failed
+// read does not (it stood there for good, and live never spoke), nor, in an app,
+// the line about the story: the chat says both.
+export const talksOver = (b: Band, app: boolean): boolean => b.phase === 'reading' || (b.phase === 'brief' && !app)
 
 // Whether the band still shows the read that began at `startedAt` (a stuck read
 // replaced by a newer one leaves the band alone).
