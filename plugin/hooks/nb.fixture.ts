@@ -9,7 +9,7 @@ export const DATA = '/cfg/yescoach'
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
-export function nbWorld(t: Engine, on: On, opts: { now: number; turns?: Turn[]; store?: Record<string, unknown>; denyWrite?: RegExp; files?: Record<string, string> }) {
+export function nbWorld(t: Engine, on: On, opts: { now: number; turns?: Turn[]; store?: Record<string, unknown>; denyWrite?: RegExp; ownModel?: true; files?: Record<string, string> }) {
   const clock = mock.clock(on, { now: opts.now })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', HOME: '/h' })
   const files = new Map<string, { b: Uint8Array; v: number }>()
@@ -74,7 +74,8 @@ export function nbWorld(t: Engine, on: On, opts: { now: number; turns?: Turn[]; 
   on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('ui.log', (_, e) => { logs.push(e.text); return { value: undefined } })
   on('ui.toast', (_, e) => { toasts.push(e.text); return { value: undefined } })
-  on('model.complete', () => ({ deny: 'no model in this test' }))
+  // `ownModel`: the test answers the model itself.
+  if (!opts.ownModel) on('model.complete', () => ({ deny: 'no model in this test' }))
   return {
     files, store, toasts, logs, clock,
     put,

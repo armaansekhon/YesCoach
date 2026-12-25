@@ -61,6 +61,7 @@ const said = (text: string): CommandRunResult => ({ text, isTextDisplayOnly: tru
 // Plain `/coach`, or a word it does not know: where to go next.
 export const HELP = [
   'yescoach commands:',
+  '/coach ask <a task>: the best way to do it with Claude',
   '/coach settings: turn parts of the coach on or off, and how often he speaks up',
   '/coach start: your story so far, and how the coach works (asks first)',
   "/coach me: today's pro move or principle, made for you",

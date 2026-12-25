@@ -29,7 +29,8 @@ import { showMood } from './ui/mood'
 import { closeOffer, drawOffer, offerFrom, offerLine, openFromCoach } from './ui/offer'
 import { clearWays } from './ui/way'
 import { notePlan } from './ui/plan'
-import { coachSettings, drawPanel, openPanel } from './ui/panel'
+import { coachAsk, coachSettings, drawPanel, openPanel } from './ui/panel'
+import { askMessageSent, configureAsk, drawAsk } from './ui/ask'
 import { configureSettings, isOn, showLook } from './ui/settings'
 import { inApp } from './lib/typed'
 import { CANCELLED, cancelReview, configureReview, drawReview, DROPPED, failReview, hasRefs, holdReview, noteBox, startReview, takeSent } from './ui/review'
@@ -70,6 +71,7 @@ export const register: Register = (on, options) => {
   // Plan 3: guards, on by default.
   configureSettings({ live: liveHints, warnings: options.guards !== false })
   configureReview({ model: reviewModel, trigger: reviewTrigger })
+  configureAsk({ model: reviewModel })
   // 4b: playbook ideas are held back on the hints' schedule, except in the test profile.
   configureBrain({ holdBack: hintProfile !== 'test' })
   configureCheckup({ scope, liveHints, holdBack: hintProfile !== 'test', dailyCalls: hintDailyCalls })
@@ -89,7 +91,7 @@ export const register: Register = (on, options) => {
   const inOrder = (job: () => Promise<void>): Promise<void> => (measuring = measuring.then(job, job))
   on('session.start', async ($, e, next) => {
     forgetApp()
-    await $.command.register({ name: 'coach', description: 'yescoach: read your history and coach from it', argumentHint: 'settings | start | me | today | week | month | why | checkup | doctor | hints | guards | quiet' })
+    await $.command.register({ name: 'coach', description: 'yescoach: read your history and coach from it', argumentHint: 'ask <a task> | settings | start | me | today | week | month | why | checkup | doctor | hints | guards | quiet' })
     await offerFirstRun($, e.isInteractive)
     await recordStatusLine($)
     offerFrom(await $.clock.now())
@@ -124,6 +126,8 @@ export const register: Register = (on, options) => {
     // 5a: any /coach command clears the slot above the box first.
     await clearSlot($)
     if (arg === '' && (await inApp($)) && (await openPanel($, 'now', retentionDays))) return { text: 'Your coach is open.', isTextDisplayOnly: true }
+    // The question keeps its own capitals.
+    if (/^ask(\s|$)/.test(arg)) return coachAsk($, e.args.trim().slice(3).trim(), retentionDays)
     if (arg === 'settings' || arg.startsWith('settings ')) return coachSettings($, arg.slice('settings'.length).trim(), retentionDays)
     if (arg === 'start') return coachStart($, { scope, retentionDays, storyModel })
     // 4a: the daily page; the 30-day report is /coach full.
@@ -253,6 +257,7 @@ export const register: Register = (on, options) => {
     await closeHintsBand($)
     await closeFeedback($)
     await clearWays($)
+    await askMessageSent($)
     return r
   }).catch(async ($, e, next) => {
     // The hook failed. Past next(e), what it settled to stands. Before it, a
@@ -410,6 +415,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (liveOn() ? drawLiveHint($, e, next) : next(e)))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawFeedback($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawOffer($, e, next, retentionDays))
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawAsk($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawGuard($, e, next))
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawDoctor($, e, next))
   on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => drawDoctorCoach($, e, next))

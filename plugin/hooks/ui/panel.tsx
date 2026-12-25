@@ -26,6 +26,7 @@ import { logMove, todayPick } from './picks'
 import { checkBox } from './review'
 import { isOn, saveSettings, setSwitch, settings } from './settings'
 import { useWay } from './way'
+import { askBody, askButton, askLine, readAsk, startAsk } from './ask'
 
 const panel = atom({ plugin: 'yescoach', key: 'panel' } as const, { page: 'now' } as PanelState)
 const ways = atom({ plugin: 'yescoach', key: 'ways' } as const, { draft: '', list: [] } as { draft: string; list: WayShown[] })
@@ -35,6 +36,7 @@ const TABS: readonly { id: PanelPage; name: string }[] = [{ id: 'now', name: 'No
 const OFTEN_NAME: Record<Often, string> = { quiet: 'Quiet', normal: 'Normal', more: 'More' }
 const GUIDE: readonly { say: string; what: string; run?: string }[] = [
   { say: '??', what: 'End a prompt with it to get a better one' },
+  { say: '/coach ask', what: 'The best way to do a task', run: 'ask' },
   { say: '/coach start', what: 'Your story so far', run: 'start' },
   { say: '/coach today', what: 'Your day', run: 'today' },
   { say: '/coach week', what: 'Your week, in your browser', run: 'week' },
@@ -62,7 +64,7 @@ async function go($: EngineInterface, page: PanelPage, retentionDays: number): P
 async function pageOf($: EngineInterface, page: PanelPage, retentionDays: number): Promise<PanelState> {
   if (page === 'settings') return settingsPage($)
   if (page === 'know') return knowPage($)
-  if (page === 'guide') return { page }
+  if (page === 'guide' || page === 'ask') return { page }
   if ((await $.store.get('firstRunDone').catch(() => undefined)) !== true) return { page, fresh: true }
   if (page === 'learn') return learnPage($, retentionDays)
   const nb = await refreshNotebook($, retentionDays).catch(() => null)
@@ -155,6 +157,14 @@ async function improve($: EngineInterface, text: string): Promise<void> {
   if (await fillOwn($, text)) await checkBox($)
 }
 
+// `/coach ask <a task>`: in the panel, or above the box where it has no room.
+export async function coachAsk($: EngineInterface, question: string, retentionDays: number): Promise<CommandRunResult> {
+  const placed = await openPanel($, 'ask', retentionDays)
+  if (question === '') return { text: placed ? 'Ask me in the panel.' : 'Say the task after it, like this: /coach ask check a website every morning and tell me what changed', isTextDisplayOnly: true }
+  await startAsk($, question, !placed)
+  return { isTextDisplayOnly: true }
+}
+
 // `/coach settings [part on|off | quiet|normal|more]`: the same by words.
 export async function coachSettings($: EngineInterface, arg: string, retentionDays: number): Promise<CommandRunResult> {
   const [name, value] = arg.split(/\s+/)
@@ -184,16 +194,19 @@ export async function drawPanel($: EngineInterface, e: RenderInput<'Pane'>, next
   const left = typeof fill === 'number' ? Math.max(0, 100 - Math.round(fill)) : null
   const state = left !== null && left <= 25 ? 'This chat is almost full' : 'Ready when you are'
   const tabOf = (id: PanelPage): PanelPage => (id === 'know' ? 'settings' : id === 'guide' ? 'now' : id)
+  const a = p.page === 'ask' ? await readAsk($) : null
   const head = [
     <Box flexDirection="row" gap="sm" alignItems="center">
       {Svg ? <Svg source={FACE} alt="The coach" width={48} /> : null}
-      <Box flexDirection="column"><Text weight="semibold" size="heading">Coach</Text><Text dimColor>{state}</Text></Box>
+      <Box flexDirection="column"><Text weight="semibold" size="heading">Coach</Text><Text dimColor>{a ? askLine(a) : state}</Text></Box>
+      <Box flexGrow={1} />
+      {a ? askButton($, Button as never, a, () => go($, 'now', retentionDays)) : <Button key="panel-ask" label="Ask Coach" variant="primary" onPress={() => go($, 'ask', retentionDays)} />}
     </Box>,
-    <Box flexDirection="row" gap="xs">
+    a ? null : <Box flexDirection="row" gap="xs">
       {TABS.map(t => <Button key={`tab-${t.id}`} label={t.name} {...(tabOf(p.page) === t.id ? { variant: 'primary' as const } : {})} onPress={() => go($, t.id, retentionDays)} />)}
     </Box>,
   ]
-  const wrap = (kids: unknown[]) => <Box flexDirection="column" gap="md" padding={1}>{[...head, ...kids.filter(k => k !== null && k !== false)] as never[]}</Box>
+  const wrap = (kids: unknown[]) => <Box flexDirection="column" gap="md" padding={1}>{[...head, ...kids].filter(k => k !== null && k !== false) as never[]}</Box>
   const title = (t: string) => <Text weight="semibold">{t}</Text>
   const line = (name: string, what: string, right: unknown) => (
     <Box flexDirection="row" gap="sm" alignItems="center">
@@ -203,6 +216,7 @@ export async function drawPanel($: EngineInterface, e: RenderInput<'Pane'>, next
   )
   if (p.loading) return wrap([<Text dimColor>One moment…</Text>])
 
+  if (a) return wrap(askBody($, el as never, e.surface, a))
   if (p.page === 'guide') {
     return wrap([
       <Box flexDirection="row" alignItems="center"><Box flexGrow={1}>{title('Guide')}</Box><Button key="guide-back" label="Back" onPress={() => go($, 'now', retentionDays)} /></Box>,

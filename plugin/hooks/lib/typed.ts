@@ -20,6 +20,11 @@ export async function typedBy($: EngineInterface, origin: { readonly kind: strin
   return origin.kind === 'sdk' && (await inApp($))
 }
 
+// The session is drawn in a terminal (where typing is reported too, by now).
+export async function inTerminal($: EngineInterface): Promise<boolean> {
+  return ((await attempt(() => $.session.surfaces())) ?? []).includes('terminal')
+}
+
 // The session is shown in an app (Claude Desktop, VS Code).
 export async function inApp($: EngineInterface): Promise<boolean> {
   if (seen) return true

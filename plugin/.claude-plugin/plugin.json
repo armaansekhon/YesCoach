@@ -1,6 +1,6 @@
 {
   "name": "yescoach",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A coach that teaches you to use Claude Code (and any AI) better, from your own local history: typing hints, a check before you send, a daily report, and one pro move a day.",
   "author": {
     "name": "Armaan Sekhon",
@@ -45,7 +45,7 @@
     "reviewModel": {
       "type": "string",
       "title": "Review model",
-      "description": "The model that checks a prompt before you send it.",
+      "description": "The model that checks a prompt before you send it, and answers Ask Coach.",
       "default": "sonnet"
     },
     "nudgeHour": {
@@ -102,6 +102,6 @@
   ],
   "types": "./types/index.d.ts",
   "network": {
-    "hosts": []
+    "hosts": ["code.claude.com"]
   }
 }

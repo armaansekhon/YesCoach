@@ -133,7 +133,23 @@ export type WeekView = {
   skipped: number
 }
 // The coach's panel: its page and what is on it, worked out as it opens.
-export type PanelPage = 'now' | 'learn' | 'week' | 'settings' | 'know' | 'guide'
+// Ask Coach: the question, what he looks up, and his answer. `band`: drawn above
+// the box, not in the panel. In memory only.
+export type AskState = {
+  phase: 'write' | 'consent' | 'look' | 'answer' | 'failed'
+  question?: string
+  band?: true
+  // Each thing he looked at: `ok` once it is over.
+  steps?: { text: string; ok?: boolean }[]
+  answer?: { fits: boolean; title: string; more: string; suggest: { name: string; by: string; why: string; first: string; source: string; unread?: true }[]; prompt: string; ask?: { question: string; options: string[] }; notChecked: string }
+  // Every lookup failed.
+  offline?: true
+  lookups?: number
+  tokens?: number
+  used?: true
+  copied?: boolean
+}
+export type PanelPage = 'now' | 'learn' | 'week' | 'settings' | 'know' | 'guide' | 'ask'
 export type PanelState = {
   page: PanelPage
   loading?: true
@@ -209,6 +225,7 @@ declare module 'claude-code' {
       mood: MoodNow
       offer: LessonOffer
       panel: PanelState
+      ask: AskState
       // Better ways for the prompt at hand (at most two), for the panel.
       ways: { draft: string; list: WayShown[] }
     }

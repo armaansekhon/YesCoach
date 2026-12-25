@@ -25,6 +25,7 @@ export async function isOn($: EngineInterface, id: SwitchId): Promise<boolean> {
     return typeof off === 'boolean' ? !off : options[id]
   }
   const s = await settings($)
+  if (id === 'online') return s.online === true
   return id === 'evening' ? s.evening ?? !(await inApp($)) : s[id]
 }
 export async function saveSettings($: EngineInterface, part: Partial<Settings>): Promise<void> {

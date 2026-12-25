@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-30_seconds-e8743f?style=for-the-badge" alt="Install in 30 seconds"></a>
-  <a href="#whats-new"><img src="https://img.shields.io/badge/version-0.6.0-8df0a8?style=for-the-badge" alt="Version 0.6.0"></a>
+  <a href="#whats-new"><img src="https://img.shields.io/badge/version-0.7.0-8df0a8?style=for-the-badge" alt="Version 0.7.0"></a>
   <a href="#your-data"><img src="https://img.shields.io/badge/no_servers-your_own_Claude_only-1f1c1a?style=for-the-badge" alt="No servers, only your own Claude"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8df0a8?style=for-the-badge" alt="MIT license"></a>
 </p>
@@ -68,11 +68,14 @@ claude plugin update yescoach@yescoach
 
 - **"Already at the latest version", but it's old:** run the first command, then the second again. Without the first, Claude looks at an old list.
 - **"yescoach-keys is not installed":** finish with the second command. If it still says so, run `claude plugin install yescoach-keys@yescoach`.
-- **Check your version:** `claude plugin list` should show yescoach 0.6.0.
+- **Check your version:** `claude plugin list` should show yescoach 0.7.0.
 
 </details>
 
 ## What's new
+
+**0.7.0**
+- **Ask Coach**: say what you want to do, and he finds the best way to do it with Claude
 
 **0.6.0**
 - The coach now stands on your message box in Claude Desktop
@@ -88,6 +91,19 @@ End any prompt with **`??`** and he checks it before it is sent. If only you can
 <p align="center">
   <img src="docs/asks-mint.gif" width="100%" alt="The prompt 'make the header better ??' is checked. The coach asks what bugs you about the header. Choosing 'Cramped on phones' changes the prompt at once.">
 </p>
+
+## Don't know if Claude can do it? Ask him
+
+Press **Ask Coach** in the side panel, or type `/coach ask` and your task in the terminal.
+
+> **You:** Look at failed payments in my Stripe account and tell me why they fail
+>
+> **Coach:** Yes, with Stripe's own connector. **First:** connect it and sign in. [docs.stripe.com/mcp](https://docs.stripe.com/mcp)
+> Then he hands you the prompt to send.
+
+He looks at the skills and connectors you already have, Claude's own docs, Claude's official plugin list, and the web when he needs it. Every suggestion says why. He links the official page, or tells you he found none. If Claude is the wrong tool, he says that too.
+
+Nothing is added to your chat. One question usually uses 10,000 to 40,000 tokens of your plan.
 
 ## He is funny. And strict.
 
@@ -118,6 +134,7 @@ He also learns from you. Press **Not helpful?**, say why, and he changes.
 |---|:-:|:-:|
 | Better prompt while you type | ✓ | ✓ |
 | `??` check and questions | ✓ | ✓ |
+| Ask Coach | ✓ | ✓ |
 | Warnings: full chat, huge paste, going in circles | ✓ | ✓ |
 | The coach himself, his jokes | ✓ | |
 | Side panel | ✓ | ✓ |
@@ -136,12 +153,13 @@ Write in English, Hindi or Hinglish. He answers the same way.
 
 ## Your data
 
-**There is no YesCoach server.** Your history is read on your computer and kept in `~/.claude/yescoach`. What the AI needs goes only to your own Claude account, with keys, passwords and emails removed first.
+**There is no YesCoach server.** Your history is read on your computer and kept in `~/.claude/yescoach`. What the AI needs goes only to your own Claude account, after he tries to take out keys, passwords and emails. Ask Coach is the only part that goes online by itself.
 
 | When | What is sent |
 |---|---|
 | You type, **after you say yes once** | Your draft, your last few messages, most of Claude's last answer, your notes to the coach, and the names of your skills |
 | You end a prompt with `??` | That prompt, a little of the chat, and up to 3 short past prompts like it |
+| You use **Ask Coach** | Your question, and the names of your skills and connectors, to your own Claude. He opens public pages, such as Claude's docs. If you said yes to searching, his search words go to the web |
 | You pick *Write it* in `/coach start` | Your numbers and up to 7 short prompt lines |
 
 It uses a little of your Claude plan. Say no, and you still get the free tips.
@@ -167,6 +185,7 @@ Found a problem? Please [open an issue](https://github.com/armaansekhon/YesCoach
 |---|---|
 | `??` | End a prompt with it to get a better one |
 | `/coach` | Open the side panel in Desktop |
+| `/coach ask` and a task | The best way to do it with Claude |
 | `/coach start` | Your story so far |
 | `/coach today` · `week` · `month` | Your reports |
 | `/coach me` | One tip for today |

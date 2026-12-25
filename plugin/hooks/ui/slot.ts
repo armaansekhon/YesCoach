@@ -9,8 +9,9 @@ import type { Band, CardOpen, FeedbackOpen, GuardHeld, HintsBand, LessonOpen, Li
 import { closeHintsBand } from './hints'
 import { cancelReview } from './review'
 import { closeWhy } from './why'
+import { closeAskBand, isAskBand } from './ask'
 
-export type SlotOwner = 'band' | 'why' | 'lesson' | 'card' | 'review' | 'hints' | 'guard' | 'doctor' | 'feedback'
+export type SlotOwner = 'band' | 'why' | 'lesson' | 'card' | 'review' | 'hints' | 'guard' | 'doctor' | 'feedback' | 'ask'
 
 const band = atom({ plugin: 'yescoach', key: 'band' } as const, { phase: 'idle' } as Band)
 const overlay = atom({ plugin: 'yescoach', key: 'overlay' } as const, null as Overlay)
@@ -26,7 +27,7 @@ const hints = atom({ plugin: 'yescoach', key: 'hints' } as const, null as HintsB
 
 // No coach message is up.
 export async function isSlotFree($: EngineInterface): Promise<boolean> {
-  if ((await read($, band)).phase !== 'idle') return false
+  if ((await read($, band)).phase !== 'idle' || (await isAskBand($))) return false
   for (const a of [await read($, overlay), await read($, lessonBand), await read($, cardBand), await read($, liveHint), await read($, feedback), await read($, guard), await read($, review), await read($, why), await read($, hints)]) if (a !== null) return false
   return true
 }
@@ -45,6 +46,7 @@ async function closeAllBut($: EngineInterface, keep: SlotOwner | null): Promise<
   await quiet(update($, liveHint, (): LiveHint => null))
   if (keep !== 'feedback') await quiet(update($, feedback, (): FeedbackOpen => null))
   if (keep !== 'review') await quiet(cancelReview($))
+  if (keep !== 'ask') await quiet(closeAskBand($))
   if (keep !== 'hints') await quiet(closeHintsBand($))
 }
 
