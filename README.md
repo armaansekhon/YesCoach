@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/roast-mint.gif" width="100%" alt="A pixel cartoon. Someone types lazy prompts and an angry coach answers. 'make it better': Better than what? Your ex? 'fix it': Fix what? Your life? 'not working': Neither are you. 'pls bro last time': Drop and give me 20 words. Then a clear prompt, 'Make the header fit phones', and the coach says: Finally.">
+  <img src="docs/roast-slow.gif" width="100%" alt="A pixel cartoon. Someone types lazy prompts and an angry coach answers. 'make it better': Better than what? Your ex? 'fix it': Fix what? Your life? 'not working': Neither are you. 'pls bro last time': Drop and give me 20 words. Then a clear prompt, 'Make the header fit phones', and the coach says: Finally.">
 </p>
 
 <h1 align="center">YesCoach</h1>
@@ -96,10 +96,9 @@ End any prompt with **`??`** and he checks it before it is sent. If only you can
 
 Press **Ask Coach** in the side panel, or type `/coach ask` and your task in the terminal.
 
-> **You:** Look at failed payments in my Stripe account and tell me why they fail
->
-> **Coach:** Yes, with Stripe's own connector. **First:** connect it and sign in. [docs.stripe.com/mcp](https://docs.stripe.com/mcp)
-> Then he hands you the prompt to send.
+<p align="center">
+  <img src="docs/ask-coach.gif" width="100%" alt="Someone asks the coach: Why do payments fail in my Stripe account? He checks their tools, searches the web and reads docs.stripe.com/mcp. His answer: Yes, with Stripe's own connector, with why, the first step, the official link and a prompt. One click puts the prompt in the message box.">
+</p>
 
 He looks at the skills and connectors you already have, Claude's own docs, Claude's official plugin list, and the web when he needs it. Every suggestion says why. He links the official page, or tells you he found none. If Claude is the wrong tool, he says that too.
 
